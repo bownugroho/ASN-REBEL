@@ -1,0 +1,1304 @@
+export type AgencyId =
+  | 'pemda'
+  | 'kejaksaan'
+  | 'pengadilan'
+  | 'bpn'
+  | 'kpu'
+  | 'kemenag'
+  | 'guru';
+
+export type Gender = 'male' | 'female';
+
+export type UniformStyle =
+  | 'khaki'
+  | 'korpri'
+  | 'putih_hitam'
+  | 'batik'
+  | 'jas_pejabat'
+  | 'jaket_rebel'
+  | 'kasual_mall'
+  | 'batik_premium';
+
+export type VehicleKind =
+  | 'motor_dinas'
+  | 'motor_sport'
+  | 'mobil_dinas'
+  | 'operasional'
+  | 'sedan'
+  | 'hatchback'
+  | 'agya'
+  | 'jazz'
+  | 'avanza'
+  | 'byd'
+  | 'fortuner'
+  | 'mpv'
+  | 'suv_pejabat'
+  | 'angkot'
+  | 'pickup'
+  | 'polisi';
+
+export type ShopId =
+  | 'mall'
+  | 'cafe'
+  | 'yogya'
+  | 'surya'
+  | 'alfamart'
+  | 'indomaret'
+  | 'vantiara'
+  | 'showroom';
+
+export type WorldEventKind =
+  | 'normal'
+  | 'kerusuhan'
+  | 'banjir_rob'
+  | 'festival_mangga'
+  | 'razia'
+  | 'apel_pagi';
+
+export type NpcRole = 'pedagang' | 'pengamen' | 'supir_angkot' | 'warga' | 'pedemo';
+
+export const DISPLAY_NAME_MIN = 2;
+export const DISPLAY_NAME_MAX = 20;
+export const DISPLAY_NAME_REGEX = /^[a-zA-Z0-9 .,'_\-]+$/;
+export const CHAT_MAX_LENGTH = 160;
+export const STARTING_CASH = 450000;
+export const PAYDAY_INTERVAL_SEC = 120; // 2 minutes = 1 bulan gaji ASN
+export const DAY_LENGTH_SEC = 240; // 4 minutes = 1 hari penuh (Pagi -> Siang -> Sore -> Malam)
+export const ESELON_IV_MIN_LEVEL = 3; // Level 3 (Kasubag / Eselon IV) ke atas boleh bawa mobil dinas
+export const ABSEN_FINE_AMOUNT = 50000; // Denda tidak absen datang / pulang
+export const DAILY_MISSION_FINE_AMOUNT = 150000; // Denda lebih besar jika tidak jalankan misi harian
+
+export type OriginType = 'indramayu' | 'luar_kota';
+
+export type DayPhase = 'pagi' | 'siang' | 'sore' | 'malam';
+
+export interface GameClock {
+  dayNumber: number;
+  hour: number;
+  minute: number;
+  hourFloat: number;
+  formatted: string;
+  phase: DayPhase;
+  phaseLabel: string;
+}
+
+export function getGameClock(totalDaySeconds: number): GameClock {
+  // Start at 07:00 Pagi on Day 1
+  const shifted = totalDaySeconds + (7 / 24) * DAY_LENGTH_SEC;
+  const dayNumber = Math.floor(shifted / DAY_LENGTH_SEC) + 1;
+  const dayProgress = ((shifted % DAY_LENGTH_SEC) + DAY_LENGTH_SEC) % DAY_LENGTH_SEC / DAY_LENGTH_SEC;
+  const hourFloat = dayProgress * 24;
+  const hour = Math.floor(hourFloat);
+  const minute = Math.floor((hourFloat - hour) * 60);
+  const formatted = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+
+  let phase: DayPhase = 'malam';
+  let phaseLabel = 'Malam';
+  if (hour >= 6 && hour < 11) {
+    phase = 'pagi';
+    phaseLabel = 'Pagi';
+  } else if (hour >= 11 && hour < 15) {
+    phase = 'siang';
+    phaseLabel = 'Siang';
+  } else if (hour >= 15 && hour < 18.5) {
+    phase = 'sore';
+    phaseLabel = 'Sore';
+  }
+
+  return { dayNumber, hour, minute, hourFloat, formatted, phase, phaseLabel };
+}
+
+export interface HousingOption {
+  id: string;
+  kind: 'rumah' | 'kost';
+  name: string;
+  district: string;
+  monthlyRent: number; // Potongan sewa tiap periode gajian (0 untuk rumah pribadi)
+  upgradeCost: number; // Biaya pindahan/deposit saat pilih/upgrade
+  energyRestore: number;
+  rebelBonus: number;
+  facilities: string[];
+  x: number;
+  y: number;
+  color: string;
+}
+
+export const HOUSING_OPTIONS: HousingOption[] = [
+  {
+    id: 'rumah_indramayu',
+    kind: 'rumah',
+    name: 'Rumah Pribadi Margadadi',
+    district: 'Perumahan Margadadi',
+    monthlyRent: 0,
+    upgradeCost: 0,
+    energyRestore: 85,
+    rebelBonus: 0,
+    facilities: ['Milik Keluarga (Gratis)', 'Teras & Garasi', 'Halaman Mangga', 'Bebas Biaya Sewa'],
+    x: 1882,
+    y: 772,
+    color: '#0ea5e9',
+  },
+  {
+    id: 'kost_kipas',
+    kind: 'kost',
+    name: 'Kost Melati Kipas',
+    district: 'Cluster Pekandangan',
+    monthlyRent: 45000,
+    upgradeCost: 0,
+    energyRestore: 45,
+    rebelBonus: 0,
+    facilities: ['Kamar 3×3', 'Kipas Angin', 'KM Luar', 'Parkir Motor'],
+    x: 670,
+    y: 1710,
+    color: '#10b981',
+  },
+  {
+    id: 'kost_ac',
+    kind: 'kost',
+    name: 'Kost Cimanuk AC',
+    district: 'Perumahan Karanganyar',
+    monthlyRent: 115000,
+    upgradeCost: 150000,
+    energyRestore: 75,
+    rebelBonus: 5,
+    facilities: ['AC Dingin', 'Kasur Springbed', 'KM Dalam', 'Wi-Fi 50 Mbps'],
+    x: 1392,
+    y: 1712,
+    color: '#f59e0b',
+  },
+  {
+    id: 'kost_vip',
+    kind: 'kost',
+    name: 'Kost Eksklusif Kartini',
+    district: 'Kartini Residence',
+    monthlyRent: 220000,
+    upgradeCost: 350000,
+    energyRestore: 100,
+    rebelBonus: 15,
+    facilities: ['AC Inverter', 'Garasi Mobil Pribadi', 'Dapur & TV Smart', 'Wi-Fi Fiber & Water Heater'],
+    x: 547,
+    y: 774,
+    color: '#8b5cf6',
+  },
+];
+
+export const HOUSING_MAP: Record<string, HousingOption> = HOUSING_OPTIONS.reduce(
+  (acc, item) => {
+    acc[item.id] = item;
+    return acc;
+  },
+  {} as Record<string, HousingOption>
+);
+
+export interface AgencyMeta {
+  id: AgencyId;
+  shortName: string;
+  name: string;
+  street: string;
+  district: string;
+  color: string;
+  accentColor: string;
+  description: string;
+  spawnX: number;
+  spawnY: number;
+  buildingId: string;
+}
+
+export const AGENCIES: AgencyMeta[] = [
+  {
+    id: 'pemda',
+    shortName: 'PEMDA',
+    name: 'Pemerintah Daerah Indramayu',
+    street: 'Jl. Letjen MT Haryono No. 56',
+    district: 'Alun-Alun & Pendopo',
+    color: '#d97706',
+    accentColor: '#fef3c7',
+    description: 'Pusat kebijakan kabupaten di jantung Kota Indramayu dekat Pendopo & Alun-Alun.',
+    spawnX: 1470,
+    spawnY: 1125,
+    buildingId: 'b_pemda',
+  },
+  {
+    id: 'kejaksaan',
+    shortName: 'KEJARI',
+    name: 'Kejaksaan Negeri Indramayu',
+    street: 'Jl. Jenderal Sudirman No. 234',
+    district: 'Koridor Sudirman',
+    color: '#15803d',
+    accentColor: '#dcfce7',
+    description: 'Markas penuntutan dan pengawasan perkara di jalur protokol Jenderal Sudirman.',
+    spawnX: 1010,
+    spawnY: 1128,
+    buildingId: 'b_kejaksaan',
+  },
+  {
+    id: 'pengadilan',
+    shortName: 'PN',
+    name: 'Pengadilan Negeri Indramayu',
+    street: 'Jl. Gatot Subroto No. 42',
+    district: 'Gatot Subroto',
+    color: '#991b1b',
+    accentColor: '#fee2e2',
+    description: 'Gedung peradilan utama di jalur timur menuju kawasan Mall & Bunderan Kijang.',
+    spawnX: 1930,
+    spawnY: 1470,
+    buildingId: 'b_pengadilan',
+  },
+  {
+    id: 'bpn',
+    shortName: 'BPN',
+    name: 'ATR/BPN Indramayu',
+    street: 'Jl. Golf No. 01, Karanganyar',
+    district: 'Karanganyar',
+    color: '#0369a1',
+    accentColor: '#e0f2fe',
+    description: 'Kantor pertanahan & pemetaan bidang tanah di kawasan hijau Jl. Golf.',
+    spawnX: 1515,
+    spawnY: 1845,
+    buildingId: 'b_bpn',
+  },
+  {
+    id: 'kpu',
+    shortName: 'KPU',
+    name: 'KPU Kabupaten Indramayu',
+    street: 'Jl. Soekarno Hatta No. 1',
+    district: 'Pekandangan',
+    color: '#b91c1c',
+    accentColor: '#fecaca',
+    description: 'Komisi Pemilihan Umum di poros selatan Pekandangan dekat Bunderan Mangga.',
+    spawnX: 1060,
+    spawnY: 2050,
+    buildingId: 'b_kpu',
+  },
+  {
+    id: 'kemenag',
+    shortName: 'KEMENAG',
+    name: 'Kementerian Agama Indramayu',
+    street: 'Jl. Olahraga No. 03, Karanganyar',
+    district: 'Karanganyar',
+    color: '#047857',
+    accentColor: '#d1fae5',
+    description: 'Kantor layanan keagamaan dan haji berdekatan dengan Taman & Islamic Centre.',
+    spawnX: 1920,
+    spawnY: 1845,
+    buildingId: 'b_kemenag',
+  },
+  {
+    id: 'guru',
+    shortName: 'GURU',
+    name: 'Guru / Pendidik Indramayu',
+    street: 'Jl. Soekarno Hatta, SMAN 1',
+    district: 'Kawasan Pendidikan',
+    color: '#4f46e5',
+    accentColor: '#e0e7ff',
+    description: 'Para pendidik tangguh yang menjaga masa depan pelajar di koridor Soekarno Hatta.',
+    spawnX: 1510,
+    spawnY: 2195,
+    buildingId: 'b_sekolah',
+  },
+];
+
+export const AGENCY_MAP: Record<AgencyId, AgencyMeta> = AGENCIES.reduce(
+  (acc, item) => {
+    acc[item.id] = item;
+    return acc;
+  },
+  {} as Record<AgencyId, AgencyMeta>
+);
+
+export interface UniformMeta {
+  id: UniformStyle;
+  label: string;
+  shirt: string;
+  pants: string;
+  trim: string;
+  freeStarter: boolean;
+  price?: number;
+}
+
+export const UNIFORM_STYLES: UniformMeta[] = [
+  { id: 'khaki', label: 'Khaki Dinas', shirt: '#b89b6a', pants: '#8e744b', trim: '#6e5734', freeStarter: true },
+  { id: 'korpri', label: 'Batik Korpri', shirt: '#1d4ed8', pants: '#1e293b', trim: '#93c5fd', freeStarter: true },
+  { id: 'putih_hitam', label: 'Putih Hitam', shirt: '#e2e8f0', pants: '#1e293b', trim: '#475569', freeStarter: true },
+  { id: 'batik', label: 'Batik Dermayu', shirt: '#b45309', pants: '#292524', trim: '#fcd34d', freeStarter: true },
+  { id: 'kasual_mall', label: 'Kemeja Mall', shirt: '#0ea5e9', pants: '#334155', trim: '#e0f2fe', freeStarter: false, price: 180000 },
+  { id: 'jaket_rebel', label: 'Jaket Rebel', shirt: '#991b1b', pants: '#18181b', trim: '#fca5a5', freeStarter: false, price: 320000 },
+  { id: 'batik_premium', label: 'Batik Sutra', shirt: '#7c2d12', pants: '#1c1917', trim: '#fbbf24', freeStarter: false, price: 420000 },
+  { id: 'jas_pejabat', label: 'Jas Pejabat', shirt: '#111827', pants: '#0f172a', trim: '#f59e0b', freeStarter: false, price: 650000 },
+];
+
+export const UNIFORM_MAP: Record<UniformStyle, UniformMeta> = UNIFORM_STYLES.reduce(
+  (acc, item) => {
+    acc[item.id] = item;
+    return acc;
+  },
+  {} as Record<UniformStyle, UniformMeta>
+);
+
+export interface AsnRankMeta {
+  level: number;
+  title: string;
+  golongan: string;
+  minXp: number;
+  baseSalary: number;
+  allowance: number;
+  deductionBpjs: number;
+}
+
+export const ASN_RANKS: AsnRankMeta[] = [
+  { level: 1, title: 'Staf Pelaksana', golongan: 'II/c · Staf', minXp: 0, baseSalary: 180000, allowance: 60000, deductionBpjs: 25000 },
+  { level: 2, title: 'Staf Senior', golongan: 'III/a · Staf', minXp: 350, baseSalary: 260000, allowance: 110000, deductionBpjs: 38000 },
+  { level: 3, title: 'Kasubag', golongan: 'III/c · Eselon IV', minXp: 850, baseSalary: 360000, allowance: 190000, deductionBpjs: 55000 },
+  { level: 4, title: 'Kasi', golongan: 'III/d · Eselon IV', minXp: 1600, baseSalary: 480000, allowance: 290000, deductionBpjs: 78000 },
+  { level: 5, title: 'Kabid', golongan: 'IV/a · Eselon III', minXp: 2600, baseSalary: 640000, allowance: 420000, deductionBpjs: 110000 },
+  { level: 6, title: 'Sekretaris Dinas', golongan: 'IV/b · Eselon III', minXp: 4000, baseSalary: 840000, allowance: 590000, deductionBpjs: 145000 },
+  { level: 7, title: 'Kepala Dinas / Pejabat', golongan: 'IV/c · Eselon II', minXp: 6000, baseSalary: 1100000, allowance: 820000, deductionBpjs: 195000 },
+];
+
+export function getRankByXp(xp: number): AsnRankMeta {
+  let current = ASN_RANKS[0];
+  for (const r of ASN_RANKS) {
+    if (xp >= r.minXp) current = r;
+  }
+  return current;
+}
+
+export function getNextRank(xp: number): AsnRankMeta | null {
+  for (const r of ASN_RANKS) {
+    if (xp < r.minXp) return r;
+  }
+  return null;
+}
+
+export function getPlayerLevel(xp: number): number {
+  return getRankByXp(xp).level;
+}
+
+export interface SalarySlip {
+  id: string;
+  timestamp: number;
+  rankTitle: string;
+  baseSalary: number;
+  allowance: number;
+  deductionBpjs: number;
+  fines: number;
+  netPay: number;
+  note: string;
+}
+
+export interface ShopItem {
+  id: string;
+  shop: Exclude<ShopId, 'showroom'>;
+  name: string;
+  category: 'pakaian' | 'makanan' | 'minuman' | 'kebutuhan' | 'aksesori';
+  price: number;
+  effectText: string;
+  energyGain?: number;
+  rebelGain?: number;
+  outfitId?: UniformStyle;
+}
+
+export const SHOP_ITEMS: ShopItem[] = [
+  // Mall Indramayu
+  { id: 'mall_kasual', shop: 'mall', name: 'Kemeja Kasual Mall', category: 'pakaian', price: 180000, effectText: 'Buka outfit Kemeja Mall', outfitId: 'kasual_mall' },
+  { id: 'mall_rebel', shop: 'mall', name: 'Jaket Rebel Kulit', category: 'pakaian', price: 320000, effectText: 'Buka outfit Jaket Rebel', outfitId: 'jaket_rebel', rebelGain: 25 },
+  { id: 'mall_batik_vip', shop: 'mall', name: 'Batik Sutra Indramayu', category: 'pakaian', price: 420000, effectText: 'Buka outfit Batik Sutra', outfitId: 'batik_premium' },
+  { id: 'mall_jas', shop: 'mall', name: 'Jas Pejabat Eselon', category: 'pakaian', price: 650000, effectText: 'Buka outfit Jas Pejabat', outfitId: 'jas_pejabat' },
+  { id: 'mall_parfum', shop: 'mall', name: 'Parfum & Kacamata Hitam', category: 'aksesori', price: 95000, effectText: '+30 Reputasi Rebel', rebelGain: 30 },
+
+  // Cafe Kopi Cimanuk & Tempat Makan
+  { id: 'cafe_lengko', shop: 'cafe', name: 'Nasi Lengko Dermayu', category: 'makanan', price: 22000, effectText: 'Energi +40%', energyGain: 40 },
+  { id: 'cafe_kopi', shop: 'cafe', name: 'Es Kopi Susu Cimanuk', category: 'minuman', price: 18000, effectText: 'Energi +30% · Anti Ngantuk', energyGain: 30 },
+  { id: 'cafe_pindang', shop: 'cafe', name: 'Pindang Gombyang Spesial', category: 'makanan', price: 45000, effectText: 'Energi +75% · +10 Rebel', energyGain: 75, rebelGain: 10 },
+  { id: 'cafe_paket_rapat', shop: 'cafe', name: 'Paket Nongkrong ASN', category: 'makanan', price: 65000, effectText: 'Energi Penuh +100%', energyGain: 100 },
+
+  // Swalayan Yogya Indramayu
+  { id: 'yogya_energi', shop: 'yogya', name: 'Minuman Energi Dingin', category: 'minuman', price: 15000, effectText: 'Energi +28%', energyGain: 28 },
+  { id: 'yogya_snack', shop: 'yogya', name: 'Roti & Keripik Mangga', category: 'makanan', price: 24000, effectText: 'Energi +35%', energyGain: 35 },
+  { id: 'yogya_jashujan', shop: 'yogya', name: 'Jas Hujan Pesisir', category: 'kebutuhan', price: 55000, effectText: 'Koleksi perlengkapan banjir rob' },
+  { id: 'yogya_kado', shop: 'yogya', name: 'Bingkisan Relasi', category: 'kebutuhan', price: 120000, effectText: '+20 Reputasi Rebel', rebelGain: 20 },
+
+  // Toserba Surya Indramayu
+  { id: 'surya_sembako', shop: 'surya', name: 'Paket Sembako Hemat', category: 'kebutuhan', price: 85000, effectText: 'Energi +45% · Bekal rumah', energyGain: 45 },
+  { id: 'surya_vitamin', shop: 'surya', name: 'Vitamin Stamina ASN', category: 'kebutuhan', price: 42000, effectText: 'Energi +55%', energyGain: 55 },
+  { id: 'surya_kopi_renteng', shop: 'surya', name: 'Kopi Sachet Kantor', category: 'minuman', price: 12000, effectText: 'Energi +20%', energyGain: 20 },
+  { id: 'surya_repair', shop: 'surya', name: 'Lap & Semir Dinas', category: 'kebutuhan', price: 38000, effectText: '+10 Reputasi Rebel', rebelGain: 10 },
+
+  // Alfamart Sudirman
+  { id: 'alfa_kopi', shop: 'alfamart', name: 'Bean Spot Es Kopi', category: 'minuman', price: 16000, effectText: 'Energi +32%', energyGain: 32 },
+  { id: 'alfa_onigiri', shop: 'alfamart', name: 'Roti & Onigiri Pagi', category: 'makanan', price: 14000, effectText: 'Energi +28%', energyGain: 28 },
+  { id: 'alfa_isotonic', shop: 'alfamart', name: 'Minuman Isotonik', category: 'minuman', price: 10000, effectText: 'Energi +22%', energyGain: 22 },
+  { id: 'alfa_topup', shop: 'alfamart', name: 'Voucher Pulsa & E-Money', category: 'kebutuhan', price: 50000, effectText: '+15 Reputasi Rebel', rebelGain: 15 },
+
+  // Indomaret Margadadi
+  { id: 'indo_point', shop: 'indomaret', name: 'Point Coffee Latte', category: 'minuman', price: 20000, effectText: 'Energi +38%', energyGain: 38 },
+  { id: 'indo_sariroti', shop: 'indomaret', name: 'Sandwich & Yoghurt', category: 'makanan', price: 18000, effectText: 'Energi +35%', energyGain: 35 },
+  { id: 'indo_air', shop: 'indomaret', name: 'Air Mineral 1.5L', category: 'minuman', price: 8000, effectText: 'Energi +18%', energyGain: 18 },
+  { id: 'indo_snackbox', shop: 'indomaret', name: 'Paket Camilan Lembur', category: 'makanan', price: 35000, effectText: 'Energi +50% · +8 Rebel', energyGain: 50, rebelGain: 8 },
+
+  // Vantiara Minimarket
+  { id: 'van_mangga', shop: 'vantiara', name: 'Jus Mangga Dermayu', category: 'minuman', price: 14000, effectText: 'Energi +30%', energyGain: 30 },
+  { id: 'van_bento', shop: 'vantiara', name: 'Nasi Bento Siap Saji', category: 'makanan', price: 22000, effectText: 'Energi +44%', energyGain: 44 },
+  { id: 'van_tisu', shop: 'vantiara', name: 'Perlengkapan Dinas Harian', category: 'kebutuhan', price: 28000, effectText: '+12 Reputasi Rebel', rebelGain: 12 },
+  { id: 'van_teh', shop: 'vantiara', name: 'Es Teh Tarik Vantiara', category: 'minuman', price: 11000, effectText: 'Energi +24%', energyGain: 24 },
+];
+
+export interface ShowroomVehicle {
+  id: string;
+  kind: VehicleKind;
+  name: string;
+  category: 'motor' | 'mobil';
+  price: number;
+  topSpeedLabel: string;
+  color: string;
+  description: string;
+  image?: string;
+}
+
+export const SHOWROOM_VEHICLES: ShowroomVehicle[] = [
+  {
+    id: 'sr_matic',
+    kind: 'motor_dinas',
+    name: 'Honda Beat 125',
+    category: 'motor',
+    price: 350000,
+    topSpeedLabel: '110 km/j',
+    color: '#0284c7',
+    description: 'Skutik lincah favorit harian warga melewati gang Alun-Alun & Pasar Baru.',
+    image: '/src/assets/images/motor_beat_blue_1798209058973.jpg',
+  },
+  {
+    id: 'sr_sport',
+    kind: 'motor_sport',
+    name: 'Yamaha NMAX 155',
+    category: 'motor',
+    price: 900000,
+    topSpeedLabel: '140 km/j',
+    color: '#334155',
+    description: 'Maxi skutik gagah untuk mengejar apel pagi & kabur cepat di Pantura.',
+    image: '/src/assets/images/motor_nmax_dark_1798209036939.jpg',
+  },
+  {
+    id: 'sr_hatch',
+    kind: 'agya',
+    name: 'Toyota Agya GR',
+    category: 'mobil',
+    price: 1650000,
+    topSpeedLabel: '132 km/j',
+    color: '#eab308',
+    description: 'City car kuning lincah dan irit dengan bodi kompak khas jalanan Indramayu.',
+    image: '/src/assets/images/car_agya_yellow_1798209018272.jpg',
+  },
+  {
+    id: 'sr_jazz',
+    kind: 'jazz',
+    name: 'Honda Jazz RS',
+    category: 'mobil',
+    price: 2650000,
+    topSpeedLabel: '148 km/j',
+    color: '#dc2626',
+    description: 'Hatchback merah sporty bermesin responsif dan spoiler belakang agresif.',
+    image: '/src/assets/images/car_jazz_red_1798209020398.jpg',
+  },
+  {
+    id: 'sr_mpv',
+    kind: 'avanza',
+    name: 'Toyota Avanza',
+    category: 'mobil',
+    price: 3400000,
+    topSpeedLabel: '130 km/j',
+    color: '#cbd5e1',
+    description: 'MPV 7-penumpang sejuta umat dengan kabin luas untuk tugas lapangan tim.',
+    image: '/src/assets/images/car_avanza_silver_1798209019441.jpg',
+  },
+  {
+    id: 'sr_sedan',
+    kind: 'byd',
+    name: 'BYD Seal EV',
+    category: 'mobil',
+    price: 5900000,
+    topSpeedLabel: '175 km/j',
+    color: '#64748b',
+    description: 'Sedan listrik futuristik bertenaga instan dengan lampu LED penuh & aerodinamis.',
+    image: '/src/assets/images/car_byd_cyan_1798209018404.jpg',
+  },
+  {
+    id: 'sr_suv',
+    kind: 'fortuner',
+    name: 'Toyota Fortuner GR',
+    category: 'mobil',
+    price: 8800000,
+    topSpeedLabel: '160 km/j',
+    color: '#0f172a',
+    description: 'SUV gagah kasta pejabat tinggi lengkap dengan gril krom & tenaga besar.',
+    image: '/src/assets/images/car_fortuner_black_1798209038949.jpg',
+  },
+];
+
+export interface CharacterProfile {
+  uid: string;
+  name: string;
+  gender: Gender;
+  agency: AgencyId;
+  uniformStyle: UniformStyle;
+  hijab: boolean;
+  origin: OriginType;
+  originCity: string;
+  housingId: string;
+  cash: number;
+  xp: number;
+  rebelScore: number;
+  missionsCompleted: number;
+  energy: number;
+  ownedOutfits: UniformStyle[];
+  ownedVehicles: string[];
+  ownedItems: string[];
+  totalDeductions: number;
+  fineCount: number;
+}
+
+export interface LeaderboardEntry {
+  uid: string;
+  name: string;
+  agency: AgencyId;
+  gender: Gender;
+  rebelScore: number;
+  missionsCompleted: number;
+}
+
+export interface MissionDef {
+  id: string;
+  agency: AgencyId;
+  title: string;
+  summary: string;
+  targetName: string;
+  targetX: number;
+  targetY: number;
+  rewardCash: number;
+  rewardXp: number;
+  rewardRebel: number;
+  energyCost: number;
+  kind: 'delivery' | 'patrol' | 'escort' | 'survey' | 'razia' | 'sosialisasi';
+}
+
+// 21 Role-Specific Missions (3 distinct authentic missions per agency!)
+export const MISSIONS: MissionDef[] = [
+  // === PEMERINTAH DAERAH (Pemda) ===
+  {
+    id: 'm_pemda_1',
+    agency: 'pemda',
+    title: 'Disposisi Bupati ke Pendopo',
+    summary: 'Antar map disposisi prioritas pengamanan Bunderan Mangga sebelum rapat paripurna.',
+    targetName: 'Bunderan Mangga',
+    targetX: 822,
+    targetY: 1850,
+    rewardCash: 165000,
+    rewardXp: 190,
+    rewardRebel: 85,
+    energyCost: 15,
+    kind: 'delivery',
+  },
+  {
+    id: 'm_pemda_2',
+    agency: 'pemda',
+    title: 'Inspeksi Banjir Taman Cimanuk',
+    summary: 'Pantau tanggul Sungai Cimanuk dan laporkan titik rawan genangan ke posko.',
+    targetName: 'Taman Cimanuk',
+    targetX: 2292,
+    targetY: 1020,
+    rewardCash: 195000,
+    rewardXp: 230,
+    rewardRebel: 100,
+    energyCost: 18,
+    kind: 'survey',
+  },
+  {
+    id: 'm_pemda_3',
+    agency: 'pemda',
+    title: 'Sidang Anggaran & Belanja MPP',
+    summary: 'Sampaikan dokumen RAPBD dan cek kesiapan layanan warga di Mall Pelayanan Publik.',
+    targetName: 'Mall Indramayu',
+    targetX: 2040,
+    targetY: 1080,
+    rewardCash: 220000,
+    rewardXp: 260,
+    rewardRebel: 115,
+    energyCost: 20,
+    kind: 'escort',
+  },
+
+  // === KEJAKSAAN NEGERI ===
+  {
+    id: 'm_kejari_1',
+    agency: 'kejaksaan',
+    title: 'Pengawalan Berkas P-21',
+    summary: 'Kirim bundel berkas tuntutan penting langsung ke panitera Pengadilan Negeri.',
+    targetName: 'Pengadilan Negeri',
+    targetX: 1930,
+    targetY: 1470,
+    rewardCash: 210000,
+    rewardXp: 240,
+    rewardRebel: 110,
+    energyCost: 18,
+    kind: 'escort',
+  },
+  {
+    id: 'm_kejari_2',
+    agency: 'kejaksaan',
+    title: 'Operasi Intelijen Pasar Baru',
+    summary: 'Lakukan pemantauan harga sembako dan distribusi pangan di kawasan Pasar Baru.',
+    targetName: 'Pasar Baru',
+    targetX: 602,
+    targetY: 1470,
+    rewardCash: 185000,
+    rewardXp: 215,
+    rewardRebel: 105,
+    energyCost: 16,
+    kind: 'patrol',
+  },
+  {
+    id: 'm_kejari_3',
+    agency: 'kejaksaan',
+    title: 'Penyuluhan Jaksa Masuk Sekolah',
+    summary: 'Bawa materi anti-korupsi untuk pelajar di SMAN 1 Indramayu.',
+    targetName: 'SMAN 1 Indramayu',
+    targetX: 1510,
+    targetY: 2195,
+    rewardCash: 190000,
+    rewardXp: 220,
+    rewardRebel: 95,
+    energyCost: 15,
+    kind: 'sosialisasi',
+  },
+
+  // === PENGADILAN NEGERI ===
+  {
+    id: 'm_pn_1',
+    agency: 'pengadilan',
+    title: 'Antar Relaas Panggilan Sidang',
+    summary: 'Sampaikan surat panggilan resmi saksi ke kompleks Kantor Pemda Indramayu.',
+    targetName: 'Pemda Indramayu',
+    targetX: 1470,
+    targetY: 1125,
+    rewardCash: 180000,
+    rewardXp: 210,
+    rewardRebel: 90,
+    energyCost: 14,
+    kind: 'delivery',
+  },
+  {
+    id: 'm_pn_2',
+    agency: 'pengadilan',
+    title: 'Eksekusi Pemeriksaan Sengketa',
+    summary: 'Verifikasi peta bidang sengketa bersama petugas ukur di Kantor ATR/BPN.',
+    targetName: 'Kantor BPN',
+    targetX: 1515,
+    targetY: 1845,
+    rewardCash: 225000,
+    rewardXp: 265,
+    rewardRebel: 115,
+    energyCost: 19,
+    kind: 'survey',
+  },
+  {
+    id: 'm_pn_3',
+    agency: 'pengadilan',
+    title: 'Koordinasi Saksi di Swalayan Yogya',
+    summary: 'Temui saksi ahli perdata di pelataran Swalayan Yogya Jl. Sudirman.',
+    targetName: 'Swalayan Yogya',
+    targetX: 600,
+    targetY: 1128,
+    rewardCash: 175000,
+    rewardXp: 205,
+    rewardRebel: 95,
+    energyCost: 14,
+    kind: 'escort',
+  },
+
+  // === ATR / BPN ===
+  {
+    id: 'm_bpn_1',
+    agency: 'bpn',
+    title: 'Ukur Patok Lahan Cimanuk Timur',
+    summary: 'Sebrangi jembatan Sungai Cimanuk untuk mengukur batas tanah warga timur.',
+    targetName: 'Jembatan Timur',
+    targetX: 2680,
+    targetY: 1210,
+    rewardCash: 230000,
+    rewardXp: 270,
+    rewardRebel: 120,
+    energyCost: 22,
+    kind: 'survey',
+  },
+  {
+    id: 'm_bpn_2',
+    agency: 'bpn',
+    title: 'Pembagian Sertifikat PTSL',
+    summary: 'Bagikan bundel sertifikat tanah elektronik langsung ke warga di Alun-Alun.',
+    targetName: 'Alun-Alun Puspa Wangi',
+    targetX: 1470,
+    targetY: 1365,
+    rewardCash: 185000,
+    rewardXp: 215,
+    rewardRebel: 95,
+    energyCost: 15,
+    kind: 'delivery',
+  },
+  {
+    id: 'm_bpn_3',
+    agency: 'bpn',
+    title: 'Pemetaan Lahan Showroom Baru',
+    summary: 'Validasi batas sertifikat komersial di kawasan Showroom Jl. Soekarno Hatta.',
+    targetName: 'Showroom Indramayu',
+    targetX: 610,
+    targetY: 2210,
+    rewardCash: 205000,
+    rewardXp: 235,
+    rewardRebel: 105,
+    energyCost: 17,
+    kind: 'survey',
+  },
+
+  // === KPU INDRAMAYU ===
+  {
+    id: 'm_kpu_1',
+    agency: 'kpu',
+    title: 'Distribusi Logistik Kotak Suara',
+    summary: 'Antar segel dan kotak simulasi suara dari Pekandangan menuju Islamic Centre.',
+    targetName: 'Islamic Centre',
+    targetX: 2060,
+    targetY: 2195,
+    rewardCash: 235000,
+    rewardXp: 280,
+    rewardRebel: 125,
+    energyCost: 20,
+    kind: 'delivery',
+  },
+  {
+    id: 'm_kpu_2',
+    agency: 'kpu',
+    title: 'Sosialisasi Pemilih Pemula',
+    summary: 'Edukasi simulasi pencoblosan bagi pelajar di depan SMAN 1 Indramayu.',
+    targetName: 'SMAN 1 Indramayu',
+    targetX: 1510,
+    targetY: 2195,
+    rewardCash: 180000,
+    rewardXp: 210,
+    rewardRebel: 100,
+    energyCost: 15,
+    kind: 'sosialisasi',
+  },
+  {
+    id: 'm_kpu_3',
+    agency: 'kpu',
+    title: 'Audit Lokasi Gudang Toserba',
+    summary: 'Cek kesiapan jalur angkut logistik pemilu melewati Toserba Surya.',
+    targetName: 'Toserba Surya',
+    targetX: 1120,
+    targetY: 1625,
+    rewardCash: 195000,
+    rewardXp: 225,
+    rewardRebel: 105,
+    energyCost: 17,
+    kind: 'patrol',
+  },
+
+  // === KEMENTERIAN AGAMA (Kemenag) ===
+  {
+    id: 'm_kemenag_1',
+    agency: 'kemenag',
+    title: 'Layanan Manasik Islamic Centre',
+    summary: 'Kirim koper panduan jemaah haji dari Jl. Olahraga ke gerbang Islamic Centre.',
+    targetName: 'Islamic Centre',
+    targetX: 2060,
+    targetY: 2195,
+    rewardCash: 175000,
+    rewardXp: 205,
+    rewardRebel: 85,
+    energyCost: 14,
+    kind: 'delivery',
+  },
+  {
+    id: 'm_kemenag_2',
+    agency: 'kemenag',
+    title: 'Verifikasi Jadwal Masjid Agung',
+    summary: 'Antarkan edaran kegiatan hari besar ke pengurus Masjid Agung Indramayu.',
+    targetName: 'Masjid Agung',
+    targetX: 1030,
+    targetY: 1470,
+    rewardCash: 165000,
+    rewardXp: 195,
+    rewardRebel: 85,
+    energyCost: 13,
+    kind: 'escort',
+  },
+  {
+    id: 'm_kemenag_3',
+    agency: 'kemenag',
+    title: 'Koordinasi Kafe Halal Cimanuk',
+    summary: 'Serahkan berkas sertifikat halal bagi pelaku UMKM di Cafe Kopi Cimanuk.',
+    targetName: 'Cafe Kopi Cimanuk',
+    targetX: 2260,
+    targetY: 1350,
+    rewardCash: 195000,
+    rewardXp: 230,
+    rewardRebel: 100,
+    energyCost: 16,
+    kind: 'survey',
+  },
+
+  // === GURU / PENDIDIK ===
+  {
+    id: 'm_guru_1',
+    agency: 'guru',
+    title: 'Ambil Modul Ujian di Alun-Alun',
+    summary: 'Segera ambil paket cetak lembar ujian bersama koordinator di Alun-Alun.',
+    targetName: 'Alun-Alun Puspa Wangi',
+    targetX: 1470,
+    targetY: 1365,
+    rewardCash: 170000,
+    rewardXp: 215,
+    rewardRebel: 90,
+    energyCost: 14,
+    kind: 'delivery',
+  },
+  {
+    id: 'm_guru_2',
+    agency: 'guru',
+    title: 'Rombongan Literasi ke KPU',
+    summary: 'Dampingi perwakilan OSIS mempelajari demokrasi lokal di kantor KPU.',
+    targetName: 'KPU Indramayu',
+    targetX: 1060,
+    targetY: 2050,
+    rewardCash: 190000,
+    rewardXp: 240,
+    rewardRebel: 105,
+    energyCost: 16,
+    kind: 'escort',
+  },
+  {
+    id: 'm_guru_3',
+    agency: 'guru',
+    title: 'Belanja Alat Peraga Toserba Surya',
+    summary: 'Beli spidol, buku panduan, dan perlengkapan kelas di Toserba Surya.',
+    targetName: 'Toserba Surya',
+    targetX: 1120,
+    targetY: 1625,
+    rewardCash: 160000,
+    rewardXp: 195,
+    rewardRebel: 85,
+    energyCost: 13,
+    kind: 'sosialisasi',
+  },
+];
+
+export interface CrimeMissionDef {
+  id: string;
+  title: string;
+  summary: string;
+  targetName: string;
+  targetX: number;
+  targetY: number;
+  rewardCash: number;
+  rewardXp: number;
+  rewardRebel: number;
+  energyCost: number;
+  wantedLevel: 1 | 2 | 3 | 4;
+  fineAmount: number;
+  jailSeconds: number;
+}
+
+export const CRIME_MISSIONS: CrimeMissionDef[] = [
+  {
+    id: 'crime_pungli_pasar',
+    title: 'Setoran Liar Parkir Pasar Baru',
+    summary: 'Ambil jatah parkir ilegal di belakang Pasar Baru. Hati-hati 1 polisi berlari mengejar!',
+    targetName: 'Pasar Baru',
+    targetX: 602,
+    targetY: 1470,
+    rewardCash: 340000,
+    rewardXp: 240,
+    rewardRebel: 220,
+    energyCost: 22,
+    wantedLevel: 1,
+    fineAmount: 120000,
+    jailSeconds: 10,
+  },
+  {
+    id: 'crime_berkas_gelap',
+    title: 'Selundupkan Berkas Proyek Rahasia',
+    summary: 'Serahkan salinan tender proyek ke perantara di Dermaga Cimanuk. 2 polisi berlari mengejar!',
+    targetName: 'Dermaga Cimanuk',
+    targetX: 2290,
+    targetY: 1380,
+    rewardCash: 460000,
+    rewardXp: 310,
+    rewardRebel: 290,
+    energyCost: 25,
+    wantedLevel: 2,
+    fineAmount: 185000,
+    jailSeconds: 14,
+  },
+  {
+    id: 'crime_sembako',
+    title: 'Manipulasi Gudang Sembako Malam',
+    summary: 'Alihkan sebagian karung gudang dekat Toserba Surya ke pembeli gelap. 2 polisi mengejar!',
+    targetName: 'Toserba Surya',
+    targetX: 1120,
+    targetY: 1625,
+    rewardCash: 410000,
+    rewardXp: 280,
+    rewardRebel: 250,
+    energyCost: 22,
+    wantedLevel: 2,
+    fineAmount: 160000,
+    jailSeconds: 12,
+  },
+  {
+    id: 'crime_balap_liar',
+    title: 'Kurir Paket Terlarang Bunderan',
+    summary: 'Kebut bawa paket menuju Bunderan Mangga saat motor polisi mulai mengejar!',
+    targetName: 'Bunderan Mangga',
+    targetX: 822,
+    targetY: 1850,
+    rewardCash: 550000,
+    rewardXp: 360,
+    rewardRebel: 340,
+    energyCost: 28,
+    wantedLevel: 3,
+    fineAmount: 240000,
+    jailSeconds: 18,
+  },
+  {
+    id: 'crime_markup_showroom',
+    title: 'Jual Faktur Mobil Bodong Showroom',
+    summary: 'Tukar faktur palsu di belakang Showroom. Motor patroli polisi siaga mengejar!',
+    targetName: 'Showroom Otomotif',
+    targetX: 605,
+    targetY: 2204,
+    rewardCash: 580000,
+    rewardXp: 390,
+    rewardRebel: 360,
+    energyCost: 26,
+    wantedLevel: 3,
+    fineAmount: 260000,
+    jailSeconds: 20,
+  },
+  {
+    id: 'crime_stasiun_jatibarang',
+    title: 'Pencurian Kargo Kereta Stasiun Jatibarang',
+    summary: 'Bajak muatan bernilai tinggi di peron Stasiun Jatibarang. Mobil patroli polisi mengejar penuh!',
+    targetName: 'Stasiun Jatibarang',
+    targetX: 1610,
+    targetY: 2900,
+    rewardCash: 600000,
+    rewardXp: 460,
+    rewardRebel: 420,
+    energyCost: 30,
+    wantedLevel: 4,
+    fineAmount: 310000,
+    jailSeconds: 24,
+  },
+];
+
+export type ActivityKind = 'fishing' | 'sport';
+
+export interface FishCatchDef {
+  id: string;
+  name: string;
+  rarity: 'biasa' | 'bagus' | 'langka';
+  price: number;
+  xp: number;
+  weightLabel: string;
+  weightChance: number;
+}
+
+export const FISH_CATCHES: FishCatchDef[] = [
+  { id: 'fish_layang', name: 'Ikan Layang Segar', rarity: 'biasa', price: 28000, xp: 35, weightLabel: '0.6 kg', weightChance: 32 },
+  { id: 'fish_bandeng', name: 'Ikan Bandeng Indramayu', rarity: 'biasa', price: 42000, xp: 45, weightLabel: '1.1 kg', weightChance: 28 },
+  { id: 'fish_udang', name: 'Udang Windu Tambak', rarity: 'bagus', price: 68000, xp: 65, weightLabel: '0.8 kg', weightChance: 20 },
+  { id: 'fish_kakap', name: 'Ikan Kakap Merah Karangsong', rarity: 'bagus', price: 95000, xp: 85, weightLabel: '2.3 kg', weightChance: 13 },
+  { id: 'fish_rajungan', name: 'Rajungan Super Pesisir', rarity: 'langka', price: 145000, xp: 120, weightLabel: '1.6 kg', weightChance: 7 },
+];
+
+export interface SportActivityDef {
+  id: string;
+  name: string;
+  subtitle: string;
+  durationSec: number;
+  energyGain: number;
+  xpReward: number;
+  cashBonus: number;
+}
+
+export const SPORT_ACTIVITIES: SportActivityDef[] = [
+  {
+    id: 'sport_jogging',
+    name: 'Jogging Santai',
+    subtitle: 'Lari 3 putaran lintasan untuk menyegarkan tubuh dan pikiran.',
+    durationSec: 3,
+    energyGain: 32,
+    xpReward: 45,
+    cashBonus: 15000,
+  },
+  {
+    id: 'sport_senam',
+    name: 'Senam Sehat ASN',
+    subtitle: 'Senam pagi bersama warga meningkatkan kebugaran & tunjangan sehat.',
+    durationSec: 4,
+    energyGain: 45,
+    xpReward: 65,
+    cashBonus: 30000,
+  },
+  {
+    id: 'sport_futsal',
+    name: 'Latihan Futsal / Sepak Bola',
+    subtitle: 'Main tanding santai di lapangan hijau bersama komunitas Indramayu.',
+    durationSec: 5,
+    energyGain: 55,
+    xpReward: 95,
+    cashBonus: 50000,
+  },
+];
+
+export interface SideQuestDef {
+  id: string;
+  npcId: string;
+  giverName: string;
+  title: string;
+  summary: string;
+  targetName: string;
+  targetX: number;
+  targetY: number;
+  rewardCash: number;
+  rewardXp: number;
+  rewardRebel: number;
+  energyCost: number;
+}
+
+export const SIDE_QUESTS: SideQuestDef[] = [
+  {
+    id: 'sq_mangga',
+    npcId: 'npc_ped_1',
+    giverName: 'Mang Darso',
+    title: 'Antar Keranjang Mangga Gedong',
+    summary: 'Kirimkan 1 keranjang mangga segar ke pengelola Cafe Kopi Cimanuk.',
+    targetName: 'Cafe Kopi Cimanuk',
+    targetX: 2218,
+    targetY: 1352,
+    rewardCash: 95000,
+    rewardXp: 115,
+    rewardRebel: 45,
+    energyCost: 10,
+  },
+  {
+    id: 'sq_lengko',
+    npcId: 'npc_ped_2',
+    giverName: 'Bi Tarsih',
+    title: 'Pesanan 5 Bungkus Nasi Lengko',
+    summary: 'Staf BPN sudah menunggu makan siang Nasi Lengko hangat dari Pasar Baru.',
+    targetName: 'Kantor BPN',
+    targetX: 1515,
+    targetY: 1845,
+    rewardCash: 105000,
+    rewardXp: 120,
+    rewardRebel: 40,
+    energyCost: 10,
+  },
+  {
+    id: 'sq_cendol',
+    npcId: 'npc_ped_3',
+    giverName: 'Kang Udin',
+    title: 'Titip Es Batu ke Yogya',
+    summary: 'Ambil pasokan es batu tambahan di Swalayan Yogya lalu kirim ke area Alun-Alun.',
+    targetName: 'Alun-Alun Puspa Wangi',
+    targetX: 1470,
+    targetY: 1365,
+    rewardCash: 85000,
+    rewardXp: 95,
+    rewardRebel: 50,
+    energyCost: 10,
+  },
+  {
+    id: 'sq_tahu',
+    npcId: 'npc_ped_4',
+    giverName: 'Teh Nia',
+    title: 'Antar Tahu Gejrot ke Pengadilan',
+    summary: 'Kirim pesanan tahu gejrot pedas untuk petugas jaga Pengadilan Negeri.',
+    targetName: 'Pengadilan Negeri',
+    targetX: 1930,
+    targetY: 1470,
+    rewardCash: 90000,
+    rewardXp: 105,
+    rewardRebel: 45,
+    energyCost: 8,
+  },
+  {
+    id: 'sq_senar',
+    npcId: 'npc_ngm_1',
+    giverName: 'Rendi',
+    title: 'Antar Senar Gitar Cadangan',
+    summary: 'Tolong bawakan senar gitar ke Jono di Taman Cimanuk sebelum ia tampil sore.',
+    targetName: 'Taman Cimanuk',
+    targetX: 2292,
+    targetY: 1020,
+    rewardCash: 110000,
+    rewardXp: 130,
+    rewardRebel: 75,
+    energyCost: 12,
+  },
+  {
+    id: 'sq_busi',
+    npcId: 'npc_sup_1',
+    giverName: 'Pak Toto',
+    title: 'Jemput Sparepart Angkot',
+    summary: 'Ambil busi & oli di Showroom Jl. Soekarno Hatta lalu lapor ke pangkalan KPU.',
+    targetName: 'KPU Indramayu',
+    targetX: 1060,
+    targetY: 2050,
+    rewardCash: 125000,
+    rewardXp: 145,
+    rewardRebel: 55,
+    energyCost: 12,
+  },
+];
+
+export interface VehicleSpec {
+  kind: VehicleKind;
+  label: string;
+  length: number;
+  width: number;
+  maxSpeed: number;
+  accel: number;
+  turnRate: number;
+  isOfficial: boolean;
+}
+
+export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
+  motor_dinas: { kind: 'motor_dinas', label: 'Honda Beat 125', length: 30, width: 14, maxSpeed: 395, accel: 480, turnRate: 4.0, isOfficial: true },
+  motor_sport: { kind: 'motor_sport', label: 'Yamaha NMAX 155', length: 34, width: 15, maxSpeed: 470, accel: 550, turnRate: 4.1, isOfficial: false },
+  mobil_dinas: { kind: 'mobil_dinas', label: 'Mobil Dinas', length: 56, width: 28, maxSpeed: 350, accel: 330, turnRate: 2.8, isOfficial: true },
+  operasional: { kind: 'operasional', label: 'Operasional', length: 62, width: 30, maxSpeed: 315, accel: 280, turnRate: 2.4, isOfficial: true },
+  sedan: { kind: 'sedan', label: 'Sedan Kota', length: 54, width: 26, maxSpeed: 410, accel: 390, turnRate: 3.0, isOfficial: false },
+  hatchback: { kind: 'hatchback', label: 'Hatchback', length: 48, width: 26, maxSpeed: 375, accel: 370, turnRate: 3.3, isOfficial: false },
+  agya: { kind: 'agya', label: 'Toyota Agya GR', length: 47, width: 25, maxSpeed: 395, accel: 410, turnRate: 3.5, isOfficial: false },
+  jazz: { kind: 'jazz', label: 'Honda Jazz RS', length: 51, width: 26, maxSpeed: 445, accel: 465, turnRate: 3.4, isOfficial: false },
+  avanza: { kind: 'avanza', label: 'Toyota Avanza', length: 60, width: 29, maxSpeed: 365, accel: 340, turnRate: 2.75, isOfficial: false },
+  byd: { kind: 'byd', label: 'BYD Seal EV', length: 60, width: 28, maxSpeed: 510, accel: 610, turnRate: 3.15, isOfficial: false },
+  fortuner: { kind: 'fortuner', label: 'Toyota Fortuner GR', length: 66, width: 32, maxSpeed: 440, accel: 430, turnRate: 2.65, isOfficial: false },
+  mpv: { kind: 'mpv', label: 'MPV Keluarga', length: 60, width: 29, maxSpeed: 345, accel: 310, turnRate: 2.6, isOfficial: false },
+  suv_pejabat: { kind: 'suv_pejabat', label: 'SUV Pejabat', length: 64, width: 32, maxSpeed: 430, accel: 420, turnRate: 2.7, isOfficial: true },
+  angkot: { kind: 'angkot', label: 'Angkot Dermayu', length: 60, width: 28, maxSpeed: 290, accel: 250, turnRate: 2.5, isOfficial: false },
+  pickup: { kind: 'pickup', label: 'Pickup Mangga', length: 58, width: 28, maxSpeed: 305, accel: 270, turnRate: 2.5, isOfficial: false },
+  polisi: { kind: 'polisi', label: 'Patroli Polisi', length: 58, width: 28, maxSpeed: 460, accel: 490, turnRate: 3.2, isOfficial: true },
+};
+
+export interface WorldEventState {
+  kind: WorldEventKind;
+  title: string;
+  description: string;
+  endsAt: number;
+  x?: number;
+  y?: number;
+}
+
+export interface NetPlayer {
+  clientId: string;
+  uid: string;
+  name: string;
+  gender: Gender;
+  agency: AgencyId;
+  uniformStyle: UniformStyle;
+  hijab: boolean;
+  x: number;
+  y: number;
+  angle: number;
+  speed: number;
+  vehicleId: string | null;
+  moving: boolean;
+  chatBubble?: string;
+  chatBubbleUntil?: number;
+}
+
+export interface NetVehicle {
+  id: string;
+  kind: VehicleKind;
+  label: string;
+  x: number;
+  y: number;
+  angle: number;
+  speed: number;
+  color: string;
+  isOfficial: boolean;
+  agency?: AgencyId;
+  ownerUid?: string;
+  driverClientId: string | null;
+}
+
+export interface ChatMessage {
+  id: string;
+  clientId: string;
+  uid: string;
+  name: string;
+  agency: AgencyId;
+  text: string;
+  timestamp: number;
+  system?: boolean;
+}
+
+export type ClientToServerMessage =
+  | {
+      type: 'player:join';
+      profile: Pick<CharacterProfile, 'uid' | 'name' | 'gender' | 'agency' | 'uniformStyle' | 'hijab'>;
+      x: number;
+      y: number;
+      angle: number;
+    }
+  | {
+      type: 'player:profileUpdate';
+      profile: Pick<CharacterProfile, 'uid' | 'name' | 'gender' | 'agency' | 'uniformStyle' | 'hijab'>;
+    }
+  | {
+      type: 'player:move';
+      x: number;
+      y: number;
+      angle: number;
+      speed: number;
+      moving: boolean;
+      vehicleId: string | null;
+    }
+  | { type: 'vehicle:enter'; vehicleId: string }
+  | { type: 'vehicle:exit'; vehicleId: string; x: number; y: number; angle: number }
+  | { type: 'vehicle:spawnOwned'; showroomId: string; x: number; y: number; angle: number }
+  | { type: 'chat:send'; text: string }
+  | { type: 'action:horn'; vehicleId: string }
+  | { type: 'mission:complete'; missionTitle: string; agency: AgencyId };
+
+export type ServerToClientMessage =
+  | {
+      type: 'world:init';
+      clientId: string;
+      players: NetPlayer[];
+      vehicles: NetVehicle[];
+      chatHistory: ChatMessage[];
+      worldEvent: WorldEventState;
+    }
+  | { type: 'player:joined'; player: NetPlayer }
+  | { type: 'player:updated'; player: NetPlayer }
+  | { type: 'player:left'; clientId: string }
+  | { type: 'vehicle:updated'; vehicle: NetVehicle }
+  | { type: 'vehicle:enterDenied'; vehicleId: string; reason: string }
+  | { type: 'chat:message'; message: ChatMessage }
+  | { type: 'event:update'; worldEvent: WorldEventState }
+  | { type: 'fx:horn'; clientId: string; x: number; y: number };
+
+export function sanitizeDisplayName(raw: string): string {
+  return raw
+    .trim()
+    .replace(/[^a-zA-Z0-9 .,'_\-]/g, '')
+    .slice(0, DISPLAY_NAME_MAX);
+}
+
+export function formatRupiah(amount: number): string {
+  return 'Rp ' + Math.round(amount).toLocaleString('id-ID');
+}

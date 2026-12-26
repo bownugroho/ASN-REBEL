@@ -1,0 +1,103 @@
+{
+  "entities": {
+    "Character": {
+      "title": "Character",
+      "description": "Persistent ASN character profile owned by an authenticated player (no PII emails stored).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9 .,'_\\-]+$",
+          "description": "In-game ASN display name"
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["male", "female"],
+          "description": "Character gender"
+        },
+        "agency": {
+          "type": "string",
+          "enum": ["pemda", "kejaksaan", "pengadilan", "bpn", "kpu", "kemenag", "guru"],
+          "description": "Selected Indramayu ASN institution"
+        },
+        "uniformStyle": {
+          "type": "string",
+          "enum": ["khaki", "korpri", "putih_hitam", "batik", "jas_pejabat", "jaket_rebel", "kasual_mall", "batik_premium"],
+          "description": "Equipped uniform or Mall outfit"
+        },
+        "hijab": { "type": "boolean", "description": "Optional hijab visual for female character" },
+        "cash": { "type": "number", "description": "Virtual Rupiah cash earned from missions & salary" },
+        "xp": { "type": "number", "description": "Career experience points (Staf to Pejabat)" },
+        "rebelScore": { "type": "number", "description": "Rebel reputation score" },
+        "missionsCompleted": { "type": "number", "description": "Count of completed missions" },
+        "energy": { "type": "number", "description": "Character stamina/energy (0-100)" },
+        "ownedOutfits": { "type": "array", "description": "Unlocked outfit IDs (max 16)" },
+        "ownedVehicles": { "type": "array", "description": "Owned Showroom vehicle IDs (max 20)" },
+        "ownedItems": { "type": "array", "description": "Owned Mall/Swalayan item IDs (max 30)" },
+        "totalDeductions": { "type": "number", "description": "Cumulative salary deductions & fines" },
+        "fineCount": { "type": "number", "description": "Cumulative disciplinary fine count" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server last update timestamp" }
+      },
+      "required": [
+        "uid",
+        "name",
+        "gender",
+        "agency",
+        "uniformStyle",
+        "hijab",
+        "cash",
+        "xp",
+        "rebelScore",
+        "missionsCompleted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public game ranking projection without personal contact data.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9 .,'_\\-]+$"
+        },
+        "agency": {
+          "type": "string",
+          "enum": ["pemda", "kejaksaan", "pengadilan", "bpn", "kpu", "kemenag", "guru"]
+        },
+        "gender": { "type": "string", "enum": ["male", "female"] },
+        "rebelScore": { "type": "number" },
+        "missionsCompleted": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "agency", "gender", "rebelScore", "missionsCompleted", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/characters/{uid}": {
+      "schema": { "$ref": "#/entities/Character" },
+      "description": "Private character state per authenticated user"
+    },
+    "/leaderboard/{uid}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public non-PII leaderboard entries synced atomically with characters"
+    }
+  }
+}

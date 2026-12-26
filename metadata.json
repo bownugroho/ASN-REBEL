@@ -1,0 +1,6 @@
+{
+  "name": "ASN Rebel",
+  "description": "Game online multiplayer GTA top-down 2D berlatar Kota Indramayu dengan pembuatan karakter ASN dari 7 instansi, kendaraan, misi, dan live chat.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

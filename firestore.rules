@@ -1,0 +1,209 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isVerifiedUser() { return isSignedIn() && request.auth.token.email_verified == true; }
+    function isOwner(uid) { return isSignedIn() && request.auth.uid == uid; }
+
+    function isValidAgency(agency) {
+      return agency in ['pemda', 'kejaksaan', 'pengadilan', 'bpn', 'kpu', 'kemenag', 'guru'];
+    }
+
+    function isValidUniform(style) {
+      return style in [
+        'khaki', 'korpri', 'putih_hitam', 'batik',
+        'jas_pejabat', 'jaket_rebel', 'kasual_mall', 'batik_premium'
+      ];
+    }
+
+    function isValidGender(gender) {
+      return gender in ['male', 'female'];
+    }
+
+    function isValidDisplayName(name) {
+      return name is string
+        && name.size() >= 2
+        && name.size() <= 20
+        && name.matches("^[a-zA-Z0-9 .,'_\\-]+$");
+    }
+
+    function isValidOptionalList(data, key, maxSize) {
+      return !(key in data)
+        || (data[key] is list && data[key].size() <= maxSize && (data[key].size() == 0 || data[key][0] is string));
+    }
+
+    function isValidOptionalInt(data, key, minVal, maxVal) {
+      return !(key in data) || (data[key] is int && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isValidCharacter(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'name', 'gender', 'agency', 'uniformStyle', 'hijab',
+          'cash', 'xp', 'rebelScore', 'missionsCompleted', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'name', 'gender', 'agency', 'uniformStyle', 'hijab',
+          'origin', 'originCity', 'housingId',
+          'cash', 'xp', 'rebelScore', 'missionsCompleted',
+          'energy', 'ownedOutfits', 'ownedVehicles', 'ownedItems',
+          'totalDeductions', 'fineCount', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == uid && data.uid == request.auth.uid
+        && isValidDisplayName(data.name)
+        && isValidGender(data.gender)
+        && isValidAgency(data.agency)
+        && isValidUniform(data.uniformStyle)
+        && data.hijab is bool
+        && (data.hijab == false || data.gender == 'female')
+        && (!('origin' in data) || data.origin in ['indramayu', 'luar_kota'])
+        && (!('originCity' in data) || (data.originCity is string && data.originCity.size() <= 40))
+        && (!('housingId' in data) || (data.housingId is string && data.housingId.size() <= 40))
+        && data.cash is int && data.cash >= 0 && data.cash <= 999999999
+        && data.xp is int && data.xp >= 0 && data.xp <= 99999999
+        && data.rebelScore is int && data.rebelScore >= 0 && data.rebelScore <= 99999999
+        && data.missionsCompleted is int && data.missionsCompleted >= 0 && data.missionsCompleted <= 100000
+        && isValidOptionalInt(data, 'energy', 0, 100)
+        && isValidOptionalInt(data, 'totalDeductions', 0, 999999999)
+        && isValidOptionalInt(data, 'fineCount', 0, 100000)
+        && isValidOptionalList(data, 'ownedOutfits', 16)
+        && isValidOptionalList(data, 'ownedVehicles', 20)
+        && isValidOptionalList(data, 'ownedItems', 30)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'name', 'agency', 'gender', 'rebelScore', 'missionsCompleted', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'name', 'agency', 'gender', 'rebelScore', 'missionsCompleted', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == uid && data.uid == request.auth.uid
+        && isValidDisplayName(data.name)
+        && isValidAgency(data.agency)
+        && isValidGender(data.gender)
+        && data.rebelScore is int && data.rebelScore >= 0 && data.rebelScore <= 99999999
+        && data.missionsCompleted is int && data.missionsCompleted >= 0 && data.missionsCompleted <= 100000
+        && data.updatedAt is timestamp;
+    }
+
+    match /characters/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && isOwner(uid);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && isOwner(uid)
+        && isValidCharacter(incoming(), uid)
+        && incoming().cash == 450000
+        && incoming().xp == 0
+        && incoming().rebelScore == 0
+        && incoming().missionsCompleted == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/leaderboard/$(uid));
+
+      allow update: if isVerifiedUser()
+        && isValidId(uid)
+        && isOwner(uid)
+        && isValidCharacter(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Edit appearance/agency/origin/housing
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'gender', 'agency', 'uniformStyle', 'hijab', 'origin', 'originCity', 'housingId', 'updatedAt'
+          ])
+          ||
+          // Action 2: Mission reward
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'cash', 'xp', 'rebelScore', 'missionsCompleted', 'energy', 'updatedAt'
+            ])
+            && incoming().missionsCompleted == existing().missionsCompleted + 1
+            && incoming().cash >= existing().cash
+            && incoming().cash <= existing().cash + 600000
+            && incoming().xp >= existing().xp
+            && incoming().xp <= existing().xp + 1200
+            && incoming().rebelScore >= existing().rebelScore
+            && incoming().rebelScore <= existing().rebelScore + 500
+          )
+          ||
+          // Action 3: Shop / Showroom / Kost / NPC purchase or tip
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'cash', 'energy', 'rebelScore', 'ownedOutfits', 'ownedVehicles', 'ownedItems', 'uniformStyle', 'housingId', 'updatedAt'
+            ])
+            && incoming().cash <= existing().cash
+            && incoming().rebelScore >= existing().rebelScore
+            && incoming().rebelScore <= existing().rebelScore + 100
+          )
+          ||
+          // Action 4: Payday salary or disciplinary fine deduction
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'cash', 'totalDeductions', 'fineCount', 'energy', 'updatedAt'
+            ])
+            && incoming().cash <= existing().cash + 2000000
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /leaderboard/{uid} {
+      allow get: if isSignedIn() && isValidId(uid);
+      allow list: if isSignedIn() && request.query.limit <= 50;
+
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && isOwner(uid)
+        && isValidLeaderboardEntry(incoming(), uid)
+        && incoming().rebelScore == 0
+        && incoming().missionsCompleted == 0
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/characters/$(uid));
+
+      allow update: if isVerifiedUser()
+        && isValidId(uid)
+        && isOwner(uid)
+        && isValidLeaderboardEntry(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'agency', 'gender', 'updatedAt'
+          ])
+          ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'rebelScore', 'missionsCompleted', 'updatedAt'
+            ])
+            && incoming().missionsCompleted == existing().missionsCompleted + 1
+            && incoming().rebelScore >= existing().rebelScore
+            && incoming().rebelScore <= existing().rebelScore + 500
+          )
+          ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['rebelScore', 'updatedAt'])
+            && incoming().rebelScore >= existing().rebelScore
+            && incoming().rebelScore <= existing().rebelScore + 100
+          )
+        );
+
+      allow delete: if false;
+    }
+  }
+}
