@@ -34,6 +34,41 @@
           "description": "Equipped uniform or Mall outfit"
         },
         "hijab": { "type": "boolean", "description": "Optional hijab visual for female character" },
+        "bodySize": {
+          "type": "string",
+          "enum": ["slim", "normal", "muscular", "stocky"],
+          "description": "Low-poly 3D character body size preset"
+        },
+        "skinTone": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Hex skin tone color (10 presets)"
+        },
+        "faceShape": {
+          "type": "string",
+          "enum": ["oval", "round", "square", "diamond"],
+          "description": "Low-poly 3D character face geometry shape"
+        },
+        "hairStyle": {
+          "type": "string",
+          "enum": ["pendek", "rapi", "belah_tengah", "keriting", "poni", "kuncir", "bob", "panjang"],
+          "description": "Low-poly 3D character hairstyle"
+        },
+        "hairColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Hex hair color"
+        },
+        "shirtColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Hex shirt color"
+        },
+        "pantsColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Hex pants color"
+        },
         "cash": { "type": "number", "description": "Virtual Rupiah cash earned from missions & salary" },
         "xp": { "type": "number", "description": "Career experience points (Staf to Pejabat)" },
         "rebelScore": { "type": "number", "description": "Rebel reputation score" },
@@ -42,6 +77,9 @@
         "ownedOutfits": { "type": "array", "description": "Unlocked outfit IDs (max 16)" },
         "ownedVehicles": { "type": "array", "description": "Owned Showroom vehicle IDs (max 20)" },
         "ownedItems": { "type": "array", "description": "Owned Mall/Swalayan item IDs (max 30)" },
+        "fishIds": { "type": "array", "description": "Caught fish IDs awaiting sale at Pasar Ikan Karangsong (max 30)" },
+        "bankBalance": { "type": "number", "description": "Safe Bank BRI savings protected from police arrest fines" },
+        "workdaysCompleted": { "type": "number", "description": "Completed in-game workdays toward 3-day ASN payday cycle (0-3)" },
         "totalDeductions": { "type": "number", "description": "Cumulative salary deductions & fines" },
         "fineCount": { "type": "number", "description": "Cumulative disciplinary fine count" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp" },

@@ -4,8 +4,13 @@ import {
   auth,
   createCharacterProfile,
   loadCharacterProfile,
+  saveBankTransfer,
+  saveCatchFish,
   saveMissionReward,
+  saveP2pMoneyChange,
+  saveP2pTradeSwap,
   saveSalaryAdjustment,
+  saveSellFish,
   saveShopPurchase,
   signInWithGoogle,
   signOutAccount,
@@ -14,6 +19,7 @@ import {
 import {
   ABSEN_FINE_AMOUNT,
   AGENCY_MAP,
+  AGENCY_UNIFORMS,
   AgencyId,
   CharacterProfile,
   CrimeMissionDef,
@@ -25,17 +31,22 @@ import {
   getRankByXp,
   HOUSING_MAP,
   HousingOption,
+  isMallOutfit,
   MissionDef,
+  type MoneyRequestPayload,
+  type NetPlayer,
   NetVehicle,
   OriginType,
-  PAYDAY_INTERVAL_SEC,
   SalarySlip,
+  WORKDAYS_PER_PAYDAY,
   ShopId,
   ShopItem,
   ShowroomVehicle,
   SIDE_QUESTS,
   SideQuestDef,
   SportActivityDef,
+  type TradeSessionPayload,
+  UNIFORM_MAP,
   UniformStyle,
   WorldEventState,
 } from './shared/types';
@@ -47,7 +58,13 @@ import {
   type HidingSpot,
   type NpcSpawn,
 } from './shared/indramayuMap';
-import { CameraMode, Indramayu3DEngine, InteractionHint } from './game/world3d';
+import {
+  ActionKey,
+  CameraMode,
+  GraphicsQuality,
+  Indramayu3DEngine,
+  InteractionHint,
+} from './game/world3d';
 import { useMultiplayer } from './game/useMultiplayer';
 import { gameAudio } from './lib/audio';
 import { LoginScreen } from './components/LoginScreen';
@@ -66,6 +83,22 @@ import {
   ShowroomModal,
   VehicleAccessModal,
 } from './components/Modals';
+import { MallVendorModal } from './components/MallVendorModal';
+import type { MallVendorDef } from './game/mallInterior';
+import type { MppCounterDef } from './game/mppInterior';
+import type { OfficeCoworkerDef, WorkplaceInteriorId } from './game/officeInterior';
+import {
+  AttendanceStationModal,
+  BankBriModal,
+  CoworkerDialogModal,
+  FishMarketModal,
+  MoneyRequestIncomingModal,
+  MppCounterModal,
+  PlayerInteractModal,
+  RulesModal,
+  TradeInviteModal,
+  TradeWindowModal,
+} from './components/GameModalsNew';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
 type AppPhase = 'loading' | 'login' | 'create_character' | 'playing';
@@ -93,6 +126,7 @@ function AsnRebelApp() {
   const [speedKmh, setSpeedKmh] = useState(0);
   const [vehicleLabel, setVehicleLabel] = useState<string | null>(null);
   const [interactionHint, setInteractionHint] = useState<InteractionHint | null>(null);
+  const [interactionHints, setInteractionHints] = useState<InteractionHint[]>([]);
   const [activeMission, setActiveMission] = useState<MissionDef | null>(null);
   const [activeCrime, setActiveCrime] = useState<CrimeMissionDef | null>(null);
   const [activeSideQuest, setActiveSideQuest] = useState<SideQuestDef | null>(null);
@@ -105,23 +139,49 @@ function AsnRebelApp() {
   } | null>(null);
   const [modal, setModal] = useState<ActiveModal>(null);
   const [activeShopId, setActiveShopId] = useState<ShopId>('mall');
+  const [activeMallVendor, setActiveMallVendor] = useState<MallVendorDef | null>(null);
+  const [activeMppCounter, setActiveMppCounter] = useState<MppCounterDef | null>(null);
+  const [attendanceWorkplaceId, setAttendanceWorkplaceId] = useState<WorkplaceInteriorId | null>(null);
+  const [activeCoworker, setActiveCoworker] = useState<OfficeCoworkerDef | null>(null);
+  const [activePlayerTarget, setActivePlayerTarget] = useState<NetPlayer | null>(null);
+  const [incomingMoneyReq, setIncomingMoneyReq] = useState<MoneyRequestPayload | null>(null);
+  const [incomingTradeInvite, setIncomingTradeInvite] = useState<{
+    fromClientId: string;
+    fromName: string;
+    fromAgency: AgencyId;
+  } | null>(null);
+  const [activeTradeSession, setActiveTradeSession] = useState<TradeSessionPayload | null>(null);
+  const [isSimTrade, setIsSimTrade] = useState(false);
+  const [showBankBri, setShowBankBri] = useState(false);
+  const [showFishMarket, setShowFishMarket] = useState(false);
+  const [showRules, setShowRules] = useState(true);
+  const [policeEscapeSecLeft, setPoliceEscapeSecLeft] = useState<number | null>(null);
+  const [mallFading, setMallFading] = useState(false);
+  const [engineError, setEngineError] = useState<string | null>(null);
   const [cameraMode, setCameraMode] = useState<CameraMode>('gta');
+  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>('medium');
   const [muted, setMuted] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [chatFocused, setChatFocused] = useState(false);
 
-  // Career, Payday, Day/Night Clock, Attendance & Events
-  const [paydaySecondsLeft, setPaydaySecondsLeft] = useState(PAYDAY_INTERVAL_SEC);
+  // Career, 3-Workday Payday Cycle, Day/Night Clock, Attendance & Events
+  const workdaysRef = useRef(0);
+  const workdayCountedDayRef = useRef(0);
+  const paydayInFlightRef = useRef(false);
+  const mallTransitioningRef = useRef(false);
   const [daySeconds, setDaySeconds] = useState(0);
   const [dailyState, setDailyState] = useState({
     dayNumber: 1,
     checkedIn: false,
+    lateIn: false,
     checkedOut: false,
     dailyMissionDone: false,
     missedIn: false,
     missedOut: false,
     missedMission: false,
   });
+  const remindedInDayRef = useRef(0);
+  const remindedOutDayRef = useRef(0);
   const [housingModalId, setHousingModalId] = useState<string | null>(null);
   const [activityModalSpot, setActivityModalSpot] = useState<ActivitySpot | null>(null);
   const [stealPrompt, setStealPrompt] = useState<{
@@ -207,13 +267,75 @@ function AsnRebelApp() {
     [showToast]
   );
 
+  const mpClientIdRef = useRef('');
+
   const mp = useMultiplayer({
     enabled: phase === 'playing' && Boolean(profile),
     profile,
     engineRef,
     onNotice: showToast,
     onWorldEvent: handleWorldEventUpdate,
+    onMoneyIncoming: (req) => {
+      gameAudio.playChatPop();
+      setIncomingMoneyReq(req);
+    },
+    onMoneyResolved: (ev) => {
+      const cur = profileRef.current;
+      if (!cur) return;
+      const isRequester = ev.fromClientId === mpClientIdRef.current;
+      if (!ev.accepted) {
+        showToast(
+          isRequester
+            ? `${ev.toName} menolak permintaan uang ${formatRupiah(ev.amount)}.`
+            : `Anda menolak permintaan uang dari ${ev.fromName}.`
+        );
+        return;
+      }
+      const delta = isRequester ? ev.amount : -ev.amount;
+      saveP2pMoneyChange({ current: cur, delta })
+        .then((updated) => {
+          setProfile(updated);
+          gameAudio.playMissionComplete();
+          showToast(
+            isRequester
+              ? `${ev.toName} mengirim ${formatRupiah(ev.amount)}!`
+              : `Berhasil mengirim ${formatRupiah(ev.amount)} ke ${ev.fromName}.`
+          );
+        })
+        .catch(() => showToast('Gagal menyimpan transaksi uang.'));
+    },
+    onTradeInvited: (ev) => {
+      gameAudio.playChatPop();
+      setIncomingTradeInvite(ev);
+    },
+    onTradeState: (session) => {
+      setIsSimTrade(false);
+      setActiveTradeSession(session);
+    },
+    onTradeCancelled: (reason) => {
+      setActiveTradeSession(null);
+      setIsSimTrade(false);
+      showToast(reason || 'Pertukaran barang dibatalkan.');
+    },
+    onTradeComplete: (ev) => {
+      setActiveTradeSession(null);
+      setIsSimTrade(false);
+      const cur = profileRef.current;
+      if (!cur) return;
+      saveP2pTradeSwap({
+        current: cur,
+        giveIds: ev.givenItems,
+        receiveIds: ev.receivedItems,
+      })
+        .then((updated) => {
+          setProfile(updated);
+          gameAudio.playMissionComplete();
+          showToast(`Tukar barang dengan ${ev.partnerName} selesai!`);
+        })
+        .catch(() => showToast('Gagal menyimpan hasil pertukaran barang.'));
+    },
   });
+  mpClientIdRef.current = mp.myClientId;
 
   const worldEventRef = useRef<WorldEventState>(mp.worldEvent);
   worldEventRef.current = mp.worldEvent;
@@ -441,26 +563,140 @@ function AsnRebelApp() {
     [shopBusy, showToast]
   );
 
-  // Attendance (absen datang pagi / absen pulang sore) at own agency office
+  // Attendance (absen pagi target 07:30 [07:00-07:45] / absen pulang 16:00 [16:00-20:30]) at own agency office
   const handleAttendance = useCallback(
     (mode: 'in' | 'out') => {
       const cur = profileRef.current;
       if (!cur) return;
-      const ag = AGENCY_MAP[cur.agency];
+      const ag = AGENCY_MAP[cur.agency] || AGENCY_MAP.pemda;
+      const clock = getGameClock(daySecondsRef.current);
       if (mode === 'in') {
         if (dailyStateRef.current.checkedIn) return;
-        setDailyState((prev) => ({ ...prev, checkedIn: true }));
-        gameAudio.playMissionComplete();
-        showToast(`Absen Datang di ${ag.shortName} berhasil! Tunjangan disiplin aman.`);
-      } else {
-        if (dailyStateRef.current.checkedOut) return;
-        setDailyState((prev) => ({ ...prev, checkedOut: true }));
-        gameAudio.playMissionComplete();
-        showToast(`Absen Pulang di ${ag.shortName} berhasil! Terima kasih sudah bertugas.`);
+        const isLate = clock.hourFloat > 7.5; // lewat 07:30 -> Terlambat
+        dailyStateRef.current = { ...dailyStateRef.current, checkedIn: true, lateIn: isLate };
+        setDailyState((prev) => ({ ...prev, checkedIn: true, lateIn: isLate }));
+        if (isLate) {
+          const lateFine = 15000;
+          showToast(`Absen Masuk ${ag.shortName} TERLAMBAT (${clock.formatted})! Potongan ${formatRupiah(lateFine)}.`);
+          saveSalaryAdjustment({
+            current: cur,
+            netChange: -lateFine,
+            deductionAdded: lateFine,
+            isFine: true,
+          })
+            .then((updated) => {
+              setProfile(updated);
+              setSalarySlips((prev) => [
+                {
+                  id: `late_${Date.now()}`,
+                  timestamp: Date.now(),
+                  rankTitle: getRankByXp(updated.xp).title,
+                  baseSalary: 0,
+                  allowance: 0,
+                  deductionBpjs: 0,
+                  fines: lateFine,
+                  netPay: -lateFine,
+                  note: `Potongan Terlambat Absen (${clock.formatted})`,
+                },
+                ...prev.slice(0, 14),
+              ]);
+            })
+            .catch(() => {});
+        } else {
+          gameAudio.playMissionComplete();
+          showToast(`Absen Pagi tepat waktu di ${ag.shortName}! Bonus +${formatRupiah(25000)}.`);
+          saveSalaryAdjustment({
+            current: cur,
+            netChange: 25000,
+            deductionAdded: 0,
+            isFine: false,
+          })
+            .then((updated) => setProfile(updated))
+            .catch(() => {});
+        }
+        return;
       }
+
+      if (dailyStateRef.current.checkedOut) return;
+      dailyStateRef.current = { ...dailyStateRef.current, checkedOut: true };
+      setDailyState((prev) => ({ ...prev, checkedOut: true }));
+      gameAudio.playMissionComplete();
+
+      const completedBothToday =
+        dailyStateRef.current.checkedIn && workdayCountedDayRef.current !== clock.dayNumber;
+      const curWorkdays = Math.min(3, Math.max(0, Number(cur.workdaysCompleted ?? workdaysRef.current ?? 0)));
+
+      if (completedBothToday && !paydayInFlightRef.current) {
+        workdayCountedDayRef.current = clock.dayNumber;
+        const nextDays = curWorkdays + 1;
+
+        if (nextDays >= WORKDAYS_PER_PAYDAY) {
+          // Trigger full ASN salary payout on completing 3rd workday, then reset counter to 0/3!
+          paydayInFlightRef.current = true;
+          const rank = getRankByXp(cur.xp);
+          const housing = HOUSING_MAP[cur.housingId];
+          const kostRent = cur.origin === 'luar_kota' ? housing?.monthlyRent || 0 : 0;
+          const totalDeduction = rank.deductionBpjs + kostRent;
+          const netPay = rank.baseSalary + rank.allowance - totalDeduction + 25000;
+          workdaysRef.current = 0;
+          saveSalaryAdjustment({
+            current: cur,
+            netChange: netPay,
+            deductionAdded: totalDeduction,
+            isFine: false,
+            energyGain: 15,
+            workdaysCompleted: 0,
+          })
+            .then((updated) => {
+              setProfile(updated);
+              setSalarySlips((slips) => [
+                {
+                  id: `pay_${Date.now()}`,
+                  timestamp: Date.now(),
+                  rankTitle: rank.title,
+                  baseSalary: rank.baseSalary,
+                  allowance: rank.allowance,
+                  deductionBpjs: rank.deductionBpjs,
+                  fines: kostRent,
+                  netPay,
+                  note:
+                    kostRent > 0
+                      ? `Gajian 3 Hari Kerja ${rank.golongan} · Sewa ${housing?.name || 'Kost'}`
+                      : `Gajian 3 Hari Kerja · ${rank.golongan}`,
+                },
+                ...slips.slice(0, 14),
+              ]);
+              showToast(
+                `Hari Kerja 3/3 selesai! Gajian ${rank.golongan} cair +${formatRupiah(netPay)}`
+              );
+            })
+            .catch(() => {})
+            .finally(() => {
+              paydayInFlightRef.current = false;
+            });
+          return;
+        }
+
+        workdaysRef.current = nextDays;
+        showToast(
+          `Absen Pulang (${clock.formatted}) · Hari Kerja: ${nextDays}/${WORKDAYS_PER_PAYDAY}! +${formatRupiah(25000)}`
+        );
+        saveSalaryAdjustment({
+          current: cur,
+          netChange: 25000,
+          deductionAdded: 0,
+          isFine: false,
+          workdaysCompleted: nextDays,
+        })
+          .then((updated) => setProfile(updated))
+          .catch(() => {});
+        return;
+      }
+
+      showToast(`Absen Pulang (${clock.formatted}) di ${ag.shortName} berhasil! Bonus +${formatRupiah(25000)}.`);
       saveSalaryAdjustment({
         current: cur,
-        netChange: 15000,
+        netChange: 25000,
         deductionAdded: 0,
         isFine: false,
       })
@@ -564,18 +800,89 @@ function AsnRebelApp() {
       if (!cur || shopBusy) return;
       setShopBusy(true);
       try {
-        const updated = await saveMissionReward({
+        const updated = await saveCatchFish({
           current: cur,
-          rewardCash: fish.price,
-          rewardXp: fish.xp,
-          rewardRebel: 0,
-          energyCost: 8,
+          fish,
+          energyCost: 6,
         });
         setProfile(updated);
         gameAudio.playMissionComplete();
-        showToast(`Tangkapan ${fish.name}! Terjual +${formatRupiah(fish.price)} · +${fish.xp} XP`);
+        showToast(
+          `Dapat ${fish.name} (+${fish.xp} XP)! Jual ke Pasar Ikan Karangsong (${updated.fishIds.length}/30).`
+        );
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal menyimpan hasil pancing.');
+      } finally {
+        setShopBusy(false);
+      }
+    },
+    [shopBusy, showToast]
+  );
+
+  const handleBankTransfer = useCallback(
+    async (amount: number, direction: 'deposit' | 'withdraw') => {
+      const cur = profileRef.current;
+      if (!cur || shopBusy) return;
+      setShopBusy(true);
+      try {
+        const updated = await saveBankTransfer({ current: cur, amount, direction });
+        setProfile(updated);
+        gameAudio.playChatPop();
+        showToast(
+          direction === 'deposit'
+            ? `Setor ${formatRupiah(amount)} ke Bank BRI berhasil! Saldo bank aman.`
+            : `Tarik tunai ${formatRupiah(amount)} dari Bank BRI berhasil!`
+        );
+      } finally {
+        setShopBusy(false);
+      }
+    },
+    [shopBusy, showToast]
+  );
+
+  const handleSellFish = useCallback(
+    async (fishId: string | 'all', payout: number, remainingIds: string[]) => {
+      const cur = profileRef.current;
+      if (!cur || shopBusy) return;
+      setShopBusy(true);
+      try {
+        const updated = await saveSellFish({
+          current: cur,
+          fishIdsRemaining: remainingIds,
+          payout,
+        });
+        setProfile(updated);
+        gameAudio.playMissionComplete();
+        showToast(
+          fishId === 'all'
+            ? `Semua ikan terjual di Pasar Ikan Karangsong! +${formatRupiah(payout)}`
+            : `Ikan terjual ke Bu Karsini! +${formatRupiah(payout)}`
+        );
       } catch {
-        showToast('Gagal menyimpan hasil pancing.');
+        showToast('Gagal menjual ikan.');
+      } finally {
+        setShopBusy(false);
+      }
+    },
+    [shopBusy, showToast]
+  );
+
+  const handleProcessMppCounter = useCallback(
+    async (counter: MppCounterDef) => {
+      const cur = profileRef.current;
+      if (!cur || shopBusy) return;
+      setShopBusy(true);
+      try {
+        const updated =
+          counter.fee > 0
+            ? await saveShopPurchase({ current: cur, cost: counter.fee })
+            : cur;
+        setProfile(updated);
+        gameAudio.playMissionComplete();
+        showToast(`${counter.docTitle} selesai diterbitkan di ${counter.name}!`);
+        setActiveMppCounter(null);
+      } catch {
+        showToast('Saldo tidak cukup untuk biaya PNBP.');
       } finally {
         setShopBusy(false);
       }
@@ -643,8 +950,11 @@ function AsnRebelApp() {
   // Boot Three.js 3D Engine when entering PLAYING phase
   useEffect(() => {
     if (phase !== 'playing' || !profile || !mountRef.current) return;
+    setEngineError(null);
 
-    const engine = new Indramayu3DEngine(mountRef.current, profile, {
+    let engine: Indramayu3DEngine;
+    try {
+      engine = new Indramayu3DEngine(mountRef.current, profile, {
       onMoveSync: (p) => cbRefs.current.syncMove(p),
       onRequestEnterVehicle: (vid) => cbRefs.current.requestEnterVehicle(vid),
       onExitVehicle: (vid, x, y, ang) => cbRefs.current.exitVehicle(vid, x, y, ang),
@@ -653,8 +963,15 @@ function AsnRebelApp() {
       onCrimeComplete: (c) => cbRefs.current.handleCrimeComplete(c),
       onSideQuestComplete: (sq) => cbRefs.current.handleSideQuestComplete(sq),
       onBusted: (c) => cbRefs.current.handleBusted(c),
+      onEscapePolice: () => {
+        setManualWantedLevel(0);
+        setActiveCrime(null);
+        gameAudio.playChatPop();
+        showToast('Berhasil lolos dari kejaran polisi!');
+      },
       onDistrictChange: setDistrict,
       onInteractionChange: (h) => setInteractionHint(h),
+      onInteractionsChange: (hints) => setInteractionHints(hints),
       onSpeedChange: (kmh, label) => {
         setSpeedKmh(kmh);
         setVehicleLabel(label);
@@ -682,7 +999,99 @@ function AsnRebelApp() {
       onHideFromPolice: (spot) => cbRefs.current.handleHideFromPolice(spot),
       onOpenActivity: (spot) => setActivityModalSpot(spot),
       onNpcInteract: (npc) => cbRefs.current.handleNpcInteract(npc),
-    });
+      onOpenMallVendor: (vendor) => {
+        setActiveMallVendor(vendor);
+      },
+      onMallTransition: (entering) => {
+        if (mallTransitioningRef.current) return;
+        mallTransitioningRef.current = true;
+        setActiveMallVendor(null);
+        setMallFading(true);
+        window.setTimeout(() => {
+          if (entering) {
+            engineRef.current?.enterMall();
+            showToast('Selamat datang di Mall Indramayu! [F] Bicara/Beli · [E] Keluar.');
+          } else {
+            engineRef.current?.exitMall();
+            showToast('Kembali ke jalanan Kota Indramayu.');
+          }
+          window.setTimeout(() => {
+            setMallFading(false);
+            mallTransitioningRef.current = false;
+          }, 220);
+        }, 220);
+      },
+      onOpenMppCounter: (counter) => {
+        setActiveMppCounter(counter);
+      },
+      onMppTransition: (entering) => {
+        if (mallTransitioningRef.current) return;
+        mallTransitioningRef.current = true;
+        setActiveMppCounter(null);
+        setMallFading(true);
+        window.setTimeout(() => {
+          if (entering) {
+            engineRef.current?.enterMpp();
+            showToast('Mall Pelayanan Publik: [F] Layanan KTP/SIM/NPWP · [E] Keluar.');
+          } else {
+            engineRef.current?.exitMpp();
+            showToast('Kembali ke luar Mall Pelayanan Publik.');
+          }
+          window.setTimeout(() => {
+            setMallFading(false);
+            mallTransitioningRef.current = false;
+          }, 220);
+        }, 220);
+      },
+      onOpenBankBri: () => {
+        setShowBankBri(true);
+      },
+      onOpenFishMarket: () => {
+        setShowFishMarket(true);
+      },
+      onOfficeTransition: (entering, workplaceId) => {
+        if (mallTransitioningRef.current) return;
+        mallTransitioningRef.current = true;
+        setActiveCoworker(null);
+        setAttendanceWorkplaceId(null);
+        setMallFading(true);
+        window.setTimeout(() => {
+          if (entering && workplaceId) {
+            engineRef.current?.enterOffice(workplaceId);
+            const label = workplaceId === 'bank' ? 'Bank BRI Indramayu' : AGENCY_MAP[workplaceId].name;
+            showToast(`Masuk ${label}: [F] Rekan / Absen · [E] Keluar.`);
+          } else {
+            engineRef.current?.exitOffice();
+            showToast('Kembali ke jalanan Kota Indramayu.');
+          }
+          window.setTimeout(() => {
+            setMallFading(false);
+            mallTransitioningRef.current = false;
+          }, 220);
+        }, 220);
+      },
+      onOpenCoworker: (coworker) => {
+        setActiveCoworker(coworker);
+      },
+      onOpenAttendanceStation: (workplaceId) => {
+        setAttendanceWorkplaceId(workplaceId);
+      },
+      onOpenPlayerInteract: (target) => {
+        setActivePlayerTarget(target);
+      },
+      onPoliceEscapeProgress: (secLeft) => {
+        setPoliceEscapeSecLeft(secLeft);
+      },
+      });
+    } catch (err) {
+      console.error('Failed to initialize 3D engine:', err);
+      setEngineError(
+        err instanceof Error
+          ? err.message
+          : 'Grafis 3D (WebGL) tidak dapat dimulai di browser ini.'
+      );
+      return;
+    }
 
     engineRef.current = engine;
     if (minimapCanvasRef.current) {
@@ -690,7 +1099,12 @@ function AsnRebelApp() {
     }
     engine.setWorldEvent(worldEventRef.current);
     engine.setTimeOfDay(getGameClock(daySecondsRef.current).hourFloat);
-    engine.start();
+    try {
+      engine.start();
+    } catch (err) {
+      console.error('Failed to start 3D engine loop:', err);
+      setEngineError(err instanceof Error ? err.message : 'Gagal menjalankan tampilan 3D.');
+    }
     // Immediately hydrate any online players/vehicles that arrived via WebSocket before engine finished mounting
     mp.syncEngine();
 
@@ -703,6 +1117,7 @@ function AsnRebelApp() {
   // Keep engine synced with profile edits, active missions, crime, side quests & input locks
   useEffect(() => {
     if (profile) {
+      workdaysRef.current = Math.min(3, Math.max(0, Number(profile.workdaysCompleted ?? 0)));
       engineRef.current?.updateProfile(profile, false);
     }
   }, [profile]);
@@ -725,9 +1140,48 @@ function AsnRebelApp() {
 
   useEffect(() => {
     engineRef.current?.setInputLocked(
-      Boolean(modal || jailState || npcDialog || housingModalId || activityModalSpot || stealPrompt) || chatFocused
+      Boolean(
+        modal ||
+          activeMallVendor ||
+          activeMppCounter ||
+          attendanceWorkplaceId ||
+          activeCoworker ||
+          activePlayerTarget ||
+          incomingMoneyReq ||
+          incomingTradeInvite ||
+          activeTradeSession ||
+          showBankBri ||
+          showFishMarket ||
+          showRules ||
+          mallFading ||
+          jailState ||
+          npcDialog ||
+          housingModalId ||
+          activityModalSpot ||
+          stealPrompt
+      ) || chatFocused
     );
-  }, [modal, jailState, npcDialog, housingModalId, activityModalSpot, stealPrompt, chatFocused]);
+  }, [
+    modal,
+    activeMallVendor,
+    activeMppCounter,
+    attendanceWorkplaceId,
+    activeCoworker,
+    activePlayerTarget,
+    incomingMoneyReq,
+    incomingTradeInvite,
+    activeTradeSession,
+    showBankBri,
+    showFishMarket,
+    showRules,
+    mallFading,
+    jailState,
+    npcDialog,
+    housingModalId,
+    activityModalSpot,
+    stealPrompt,
+    chatFocused,
+  ]);
 
   // Jail countdown timer
   useEffect(() => {
@@ -790,6 +1244,7 @@ function AsnRebelApp() {
         const fresh = {
           dayNumber: clock.dayNumber,
           checkedIn: false,
+          lateIn: false,
           checkedOut: false,
           dailyMissionDone: false,
           missedIn: false,
@@ -798,26 +1253,35 @@ function AsnRebelApp() {
         };
         dailyStateRef.current = fresh;
         setDailyState(fresh);
-        showToast(`Hari ke-${clock.dayNumber} dimulai! Jangan lupa absen pagi & misi harian.`);
+        showToast(`Hari ke-${clock.dayNumber} dimulai! Absen pagi pukul 07:30 & pulang 16:00.`);
       } else {
-        // Cutoff 11:30 — Absen Datang (Pagi)
-        if (clock.hourFloat >= 11.5 && !ds.checkedIn && !ds.missedIn) {
+        // Subtle one-time reminder notifications for Absen Pagi (07:00) & Pulang (16:00)
+        if (clock.hourFloat >= 7.0 && clock.hourFloat < 7.75 && !ds.checkedIn && remindedInDayRef.current !== clock.dayNumber) {
+          remindedInDayRef.current = clock.dayNumber;
+          showToast('Pengingat: Waktunya Absen Pagi di kantor (target 07:30, batas 07:45).');
+        }
+        if (clock.hourFloat >= 16.0 && clock.hourFloat < 20.5 && !ds.checkedOut && remindedOutDayRef.current !== clock.dayNumber) {
+          remindedOutDayRef.current = clock.dayNumber;
+          showToast('Pengingat: Jam kerja selesai (16:00)! Segera Absen Pulang di kantor.');
+        }
+        // Cutoff 07:45 — Absen Pagi (target 07:30, grace 07:00-07:45)
+        if (clock.hourFloat >= 7.75 && !ds.checkedIn && !ds.missedIn) {
           dailyStateRef.current = { ...ds, missedIn: true };
           setDailyState((prev) => ({ ...prev, missedIn: true }));
           applyViolationFine(
             ABSEN_FINE_AMOUNT,
-            'Denda Tidak Absen Pagi',
-            `Tidak absen pagi! Gaji dipotong ${formatRupiah(ABSEN_FINE_AMOUNT)}.`
+            'Denda Tidak Absen Pagi (Alpa)',
+            `Lewat batas absen pagi (07:45)! Gaji dipotong ${formatRupiah(ABSEN_FINE_AMOUNT)}.`
           );
         }
-        // Cutoff 20:30 — Absen Pulang (Sore)
+        // Cutoff 20:30 — Absen Pulang (dibuka 16:00)
         if (clock.hourFloat >= 20.5 && !ds.checkedOut && !ds.missedOut) {
           dailyStateRef.current = { ...dailyStateRef.current, missedOut: true };
           setDailyState((prev) => ({ ...prev, missedOut: true }));
           applyViolationFine(
             ABSEN_FINE_AMOUNT,
             'Denda Tidak Absen Pulang',
-            `Tidak absen pulang! Gaji dipotong ${formatRupiah(ABSEN_FINE_AMOUNT)}.`
+            `Tidak absen pulang (batas 20:30)! Gaji dipotong ${formatRupiah(ABSEN_FINE_AMOUNT)}.`
           );
         }
         // Cutoff 21:30 — Misi Harian Wajib (denda lebih besar)
@@ -835,9 +1299,9 @@ function AsnRebelApp() {
       // Update office attendance ring mode
       const curDs = dailyStateRef.current;
       const attMode: 'none' | 'in' | 'out' =
-        clock.hourFloat >= 6 && clock.hourFloat < 11.5 && !curDs.checkedIn
+        clock.hourFloat >= 7.0 && clock.hourFloat < 7.75 && !curDs.checkedIn
           ? 'in'
-          : clock.hourFloat >= 15 && clock.hourFloat < 20.5 && !curDs.checkedOut
+          : clock.hourFloat >= 16.0 && clock.hourFloat < 20.5 && !curDs.checkedOut
             ? 'out'
             : 'none';
       engineRef.current?.setAttendanceMode(attMode);
@@ -855,53 +1319,7 @@ function AsnRebelApp() {
         }
       }
 
-      setPaydaySecondsLeft((prev) => {
-        if (prev > 1) return prev - 1;
-        // Trigger payday (includes Kost monthly rent deduction for Pendatang)
-        const cur = profileRef.current;
-        if (cur) {
-          const rank = getRankByXp(cur.xp);
-          const housing = HOUSING_MAP[cur.housingId];
-          const kostRent = cur.origin === 'luar_kota' ? housing?.monthlyRent || 0 : 0;
-          const totalDeduction = rank.deductionBpjs + kostRent;
-          const netPay = rank.baseSalary + rank.allowance - totalDeduction;
-          saveSalaryAdjustment({
-            current: cur,
-            netChange: netPay,
-            deductionAdded: totalDeduction,
-            isFine: false,
-            energyGain: 15,
-          })
-            .then((updated) => {
-              setProfile(updated);
-              setSalarySlips((slips) => [
-                {
-                  id: `pay_${Date.now()}`,
-                  timestamp: Date.now(),
-                  rankTitle: rank.title,
-                  baseSalary: rank.baseSalary,
-                  allowance: rank.allowance,
-                  deductionBpjs: rank.deductionBpjs,
-                  fines: kostRent,
-                  netPay,
-                  note:
-                    kostRent > 0
-                      ? `Gaji ${rank.golongan} · Sewa ${housing?.name || 'Kost'}`
-                      : `Gaji Bulanan · ${rank.golongan}`,
-                },
-                ...slips.slice(0, 14),
-              ]);
-              gameAudio.playMissionComplete();
-              showToast(
-                kostRent > 0
-                  ? `Gajian ${rank.golongan}! +${formatRupiah(netPay)} (BPJS ${formatRupiah(rank.deductionBpjs)} · Kost ${formatRupiah(kostRent)})`
-                  : `Gajian ${rank.golongan}! Bersih +${formatRupiah(netPay)} (Pot. BPJS ${formatRupiah(rank.deductionBpjs)})`
-              );
-            })
-            .catch(() => {});
-        }
-        return PAYDAY_INTERVAL_SEC;
-      });
+      // Salary payout now triggers automatically on completing 3 full in-game workdays (in handleAttendance)
     }, 1000);
     return () => clearInterval(interval);
   }, [phase, showToast]);
@@ -943,6 +1361,20 @@ function AsnRebelApp() {
           : mode === 'taktis'
             ? 'Kamera: Taktis'
             : 'Kamera: Atas'
+      );
+    }
+  };
+
+  const handleCycleGraphicsQuality = () => {
+    const q = engineRef.current?.cycleGraphicsQuality();
+    if (q) {
+      setGraphicsQuality(q);
+      showToast(
+        q === 'low'
+          ? 'Grafis: Low (FPS Maksimal)'
+          : q === 'medium'
+            ? 'Grafis: Medium (Seimbang)'
+            : 'Grafis: High (Tajam & Bayangan)'
       );
     }
   };
@@ -990,6 +1422,13 @@ function AsnRebelApp() {
     origin: OriginType;
     originCity: string;
     housingId: string;
+    bodySize?: CharacterProfile['bodySize'];
+    skinTone?: string;
+    faceShape?: CharacterProfile['faceShape'];
+    hairStyle?: CharacterProfile['hairStyle'];
+    hairColor?: string;
+    shirtColor?: string;
+    pantsColor?: string;
   }) => {
     if (!user) return;
     setSaveLoading(true);
@@ -1019,6 +1458,13 @@ function AsnRebelApp() {
     origin: OriginType;
     originCity: string;
     housingId: string;
+    bodySize?: CharacterProfile['bodySize'];
+    skinTone?: string;
+    faceShape?: CharacterProfile['faceShape'];
+    hairStyle?: CharacterProfile['hairStyle'];
+    hairColor?: string;
+    shirtColor?: string;
+    pantsColor?: string;
   }) => {
     if (!profile) return;
     setSaveLoading(true);
@@ -1075,6 +1521,9 @@ function AsnRebelApp() {
     if (!profile || shopBusy) return;
     setShopBusy(true);
     try {
+      const mallOutfit = isMallOutfit(outfitId);
+      const spec = AGENCY_UNIFORMS[profile.agency] || AGENCY_UNIFORMS.pemda;
+      const meta = UNIFORM_MAP[outfitId] || UNIFORM_MAP.khaki;
       const updated = await updateCharacterAppearance({
         current: profile,
         name: profile.name,
@@ -1082,6 +1531,8 @@ function AsnRebelApp() {
         agency: profile.agency,
         uniformStyle: outfitId,
         hijab: profile.hijab,
+        shirtColor: mallOutfit ? meta.shirt : spec.shirt,
+        pantsColor: mallOutfit ? meta.pants : spec.pants,
       });
       setProfile(updated);
       mp.sendProfileUpdate(updated);
@@ -1113,17 +1564,19 @@ function AsnRebelApp() {
   };
 
   const handleSpawnShowroomVehicle = (veh: ShowroomVehicle) => {
-    const pos = engineRef.current?.getPosition() || { x: 605, y: 2135 };
+    const pos = engineRef.current?.getPosition() || { x: 522, y: 2245 };
     let spawnX = Math.max(180, Math.min(WORLD_WIDTH - 240, pos.x + 28));
     let spawnY = Math.max(240, Math.min(WORLD_HEIGHT - 240, pos.y));
-    // If near Showroom Otomotif or inside a non-drivable building footprint, snap cleanly onto Jl. Soekarno Hatta
-    if (Math.hypot(pos.x - 605, pos.y - 2204) < 160 || !canMoveTo(spawnX, spawnY, 22)) {
-      spawnX = 605;
-      spawnY = 2135;
+    let spawnAngle = 0;
+    // Snap cleanly into the Showroom dedicated parking slot (outside Jl. Soekarno Hatta!)
+    if (Math.hypot(pos.x - 605, pos.y - 2204) < 180 || !canMoveTo(spawnX, spawnY, 22)) {
+      spawnX = 522;
+      spawnY = 2245;
+      spawnAngle = -Math.PI / 2;
     }
-    mp.spawnOwnedVehicle(veh.id, spawnX, spawnY, 0);
+    mp.spawnOwnedVehicle(veh.id, spawnX, spawnY, spawnAngle);
     setModal(null);
-    showToast(`${veh.name} dikeluarkan di jalan dekat Anda!`);
+    showToast(`${veh.name} dikeluarkan di area parkir dekat Anda!`);
   };
 
   const handleSignOut = async () => {
@@ -1227,6 +1680,43 @@ function AsnRebelApp() {
 
   if (!profile) return null;
 
+  if (engineError) {
+    return (
+      <div className="fixed inset-0 bg-[#0b1018] text-slate-100 flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-slate-900 border border-white/10 rounded-xl p-6 text-center space-y-4">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-amber-400">
+            Grafis 3D Gagal Dimuat
+          </h1>
+          <p className="text-sm text-slate-300 leading-relaxed">
+            Pastikan browser mengaktifkan akselerasi perangkat keras (WebGL) lalu coba muat ulang.
+          </p>
+          <div className="text-[11px] font-mono text-slate-400 bg-slate-950/80 border border-slate-800 rounded-lg px-3 py-2 break-words text-left">
+            {engineError.slice(0, 180)}
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm rounded-lg transition-colors"
+            >
+              Muat Ulang
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEngineError(null);
+                setPhase('login');
+              }}
+              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm rounded-lg transition-colors"
+            >
+              Kembali
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="fixed inset-0 overflow-hidden bg-[#1a261c]">
       {/* Isolated empty mount div for Three.js WebGL renderer */}
@@ -1238,24 +1728,28 @@ function AsnRebelApp() {
         speedKmh={speedKmh}
         vehicleLabel={vehicleLabel}
         interactionHint={interactionHint}
+        interactionHints={interactionHints}
         activeMission={activeMission}
         activeCrime={activeCrime}
         activeSideQuest={activeSideQuest}
         wantedLevel={Math.max(activeCrime?.wantedLevel ?? 0, manualWantedLevel)}
+        policeEscapeSecLeft={policeEscapeSecLeft}
         worldEvent={mp.worldEvent}
         gameClock={gameClock}
         attendance={dailyState}
-        paydaySecondsLeft={paydaySecondsLeft}
+        workdaysCompleted={Math.min(3, Math.max(0, Number(profile.workdaysCompleted ?? 0)))}
         waypoint={waypoint}
         playerPos={engineRef.current?.getPosition() || { x: 1470, y: 1125 }}
         onClearWaypoint={() => setWaypoint(null)}
         cameraMode={cameraMode}
+        graphicsQuality={graphicsQuality}
         onlineCount={mp.onlinePlayers.length || 1}
         connState={mp.connState}
         chatMessages={mp.chatMessages}
         muted={muted}
         onToggleMute={() => setMuted(gameAudio.toggleMute())}
         onCycleCamera={handleCycleCamera}
+        onCycleGraphicsQuality={handleCycleGraphicsQuality}
         onOpenMissions={(tab) => {
           setMissionModalTab(tab || 'instansi');
           setModal('missions');
@@ -1275,6 +1769,7 @@ function AsnRebelApp() {
         onSendChat={mp.sendChat}
         onChatFocusChange={setChatFocused}
         onInteractClick={() => engineRef.current?.triggerInteract()}
+        onInteractAction={(key: ActionKey) => engineRef.current?.triggerAction(key)}
         onHornClick={() => engineRef.current?.triggerHorn()}
         onTouchVector={(x, y) => engineRef.current?.setTouchVector(x, y)}
         onTouchPedals={(boost, brake) => engineRef.current?.setTouchPedals(boost, brake)}
@@ -1312,7 +1807,7 @@ function AsnRebelApp() {
       {modal === 'career' && (
         <CareerModal
           profile={profile}
-          paydaySecondsLeft={paydaySecondsLeft}
+          workdaysCompleted={Math.min(3, Math.max(0, Number(profile.workdaysCompleted ?? 0)))}
           salarySlips={salarySlips}
           onOpenHousing={(hid) => setHousingModalId(hid)}
           onClose={() => setModal(null)}
@@ -1343,21 +1838,25 @@ function AsnRebelApp() {
           />
         ))}
 
-      {modal === 'map' && (
-        <FullMapModal
-          profile={profile}
-          myClientId={mp.myClientId}
-          playerPos={engineRef.current?.getPosition() || { x: 1470, y: 1125 }}
-          onlinePlayers={mp.onlinePlayers}
-          activeMission={activeMission}
-          activeCrime={activeCrime}
-          activeSideQuest={activeSideQuest}
-          worldEvent={mp.worldEvent}
-          waypoint={waypoint}
-          onSetWaypoint={handleSetWaypoint}
-          onClose={() => setModal(null)}
-        />
-      )}
+      {modal === 'map' && (() => {
+        const pose = engineRef.current?.getPosition() || { x: 1470, y: 1125, angle: 0 };
+        return (
+          <FullMapModal
+            profile={profile}
+            myClientId={mp.myClientId}
+            playerPos={{ x: pose.x, y: pose.y }}
+            playerAngle={pose.angle}
+            onlinePlayers={mp.onlinePlayers}
+            activeMission={activeMission}
+            activeCrime={activeCrime}
+            activeSideQuest={activeSideQuest}
+            worldEvent={mp.worldEvent}
+            waypoint={waypoint}
+            onSetWaypoint={handleSetWaypoint}
+            onClose={() => setModal(null)}
+          />
+        );
+      })()}
 
       {modal === 'leaderboard' && (
         <LeaderboardModal
@@ -1430,6 +1929,231 @@ function AsnRebelApp() {
         />
       )}
 
+      {activeMallVendor && (
+        <MallVendorModal
+          vendor={activeMallVendor}
+          profile={profile}
+          busy={shopBusy}
+          onBuyItem={handleBuyShopItem}
+          onEquipOutfit={handleEquipOutfit}
+          onClose={() => setActiveMallVendor(null)}
+        />
+      )}
+
+      {activeMppCounter && (
+        <MppCounterModal
+          counter={activeMppCounter}
+          profile={profile}
+          busy={shopBusy}
+          onProcess={handleProcessMppCounter}
+          onClose={() => setActiveMppCounter(null)}
+        />
+      )}
+
+      {showBankBri && (
+        <BankBriModal
+          profile={profile}
+          busy={shopBusy}
+          onTransfer={handleBankTransfer}
+          onClose={() => setShowBankBri(false)}
+        />
+      )}
+
+      {showFishMarket && (
+        <FishMarketModal
+          profile={profile}
+          busy={shopBusy}
+          onSell={handleSellFish}
+          onClose={() => setShowFishMarket(false)}
+        />
+      )}
+
+      {showRules && <RulesModal onStart={() => setShowRules(false)} />}
+
+      {attendanceWorkplaceId && (() => {
+        const clk = getGameClock(daySeconds);
+        const attMode: 'none' | 'in' | 'out' =
+          clk.hourFloat >= 7.0 && clk.hourFloat < 7.75 && !dailyState.checkedIn
+            ? 'in'
+            : clk.hourFloat >= 16.0 && clk.hourFloat < 20.5 && !dailyState.checkedOut
+              ? 'out'
+              : 'none';
+        return (
+          <AttendanceStationModal
+            profile={profile}
+            workplaceId={attendanceWorkplaceId}
+            gameTimeFormatted={clk.formatted}
+            attendanceMode={attMode}
+            checkedInToday={dailyState.checkedIn}
+            checkedOutToday={dailyState.checkedOut}
+            onCheckIn={() => handleAttendance('in')}
+            onCheckOut={() => handleAttendance('out')}
+            onOpenMissions={() => {
+              setMissionModalTab('instansi');
+              setModal('missions');
+            }}
+            onClose={() => setAttendanceWorkplaceId(null)}
+          />
+        );
+      })()}
+
+      {activeCoworker && (
+        <CoworkerDialogModal
+          coworker={activeCoworker}
+          onGreet={() => {
+            setProfile((prev) => (prev ? { ...prev, energy: Math.min(100, prev.energy + 10) } : prev));
+            engineRef.current?.showOfficeCoworkerBubble(activeCoworker.id, 'Semangat bertugas hari ini ya!');
+            showToast(`Menyapa ${activeCoworker.name} · +10 Energi!`);
+          }}
+          onRequestMoney={(amount) => {
+            const approved = amount <= 100000;
+            if (!approved) {
+              engineRef.current?.showOfficeCoworkerBubble(activeCoworker.id, 'Waduh, nominasinya kebanyakan buat patungan.');
+              showToast(`${activeCoworker.name} menolak permintaan ${formatRupiah(amount)} (maks. Rp 100.000).`);
+              return;
+            }
+            saveP2pMoneyChange({ current: profile, delta: amount })
+              .then((updated) => {
+                setProfile(updated);
+                gameAudio.playMissionComplete();
+                engineRef.current?.showOfficeCoworkerBubble(activeCoworker.id, 'Oke siap, ini patungannya!');
+                showToast(`${activeCoworker.name} menyetujui & mengirim ${formatRupiah(amount)}!`);
+              })
+              .catch(() => showToast('Gagal menyimpan transaksi simulasi.'));
+          }}
+          onOpenTrade={() => {
+            const myId = mp.myClientId || 'local';
+            const giftPool = ['alfa_kopi', 'cafe_lengko', 'indo_air', 'van_mangga', 'fish_bandeng'];
+            const npcOffer = [giftPool[Math.floor(Math.random() * giftPool.length)]];
+            setIsSimTrade(true);
+            setActiveTradeSession({
+              id: `sim_trade_${Date.now()}`,
+              a: {
+                clientId: myId,
+                name: profile.name,
+                agency: profile.agency,
+                items: [],
+                confirmed: false,
+              },
+              b: {
+                clientId: activeCoworker.id,
+                name: activeCoworker.name,
+                agency: activeCoworker.workplaceId === 'bank' ? 'pemda' : activeCoworker.workplaceId,
+                items: npcOffer,
+                confirmed: true,
+              },
+              updatedAt: Date.now(),
+            });
+          }}
+          onClose={() => setActiveCoworker(null)}
+        />
+      )}
+
+      {activePlayerTarget && (
+        <PlayerInteractModal
+          target={activePlayerTarget}
+          onGreet={() => {
+            mp.sendChat(`Halo ${activePlayerTarget.name}!`);
+            showToast(`Menyapa ${activePlayerTarget.name}.`);
+          }}
+          onRequestMoney={(amount, note) => {
+            mp.sendMoneyRequest(activePlayerTarget.clientId, amount, note);
+            showToast(`Permintaan uang ${formatRupiah(amount)} dikirim ke ${activePlayerTarget.name}.`);
+          }}
+          onInviteTrade={() => {
+            mp.sendTradeInvite(activePlayerTarget.clientId);
+            showToast(`Ajakan tukar barang dikirim ke ${activePlayerTarget.name}.`);
+          }}
+          onClose={() => setActivePlayerTarget(null)}
+        />
+      )}
+
+      {incomingMoneyReq && (
+        <MoneyRequestIncomingModal
+          request={incomingMoneyReq}
+          playerCash={profile.cash}
+          onRespond={(accepted) => {
+            mp.respondMoneyRequest(incomingMoneyReq.id, accepted);
+            setIncomingMoneyReq(null);
+          }}
+        />
+      )}
+
+      {incomingTradeInvite && (
+        <TradeInviteModal
+          fromName={incomingTradeInvite.fromName}
+          fromAgency={incomingTradeInvite.fromAgency}
+          onRespond={(accepted) => {
+            mp.respondTradeInvite(incomingTradeInvite.fromClientId, accepted);
+            setIncomingTradeInvite(null);
+          }}
+        />
+      )}
+
+      {activeTradeSession && (() => {
+        const myId = mp.myClientId || 'local';
+        const myInventory = [...(profile.ownedItems || []), ...(profile.fishIds || [])];
+        const amA = activeTradeSession.a.clientId === myId;
+        const me = amA ? activeTradeSession.a : activeTradeSession.b;
+        const partner = amA ? activeTradeSession.b : activeTradeSession.a;
+
+        return (
+          <TradeWindowModal
+            session={activeTradeSession}
+            myClientId={myId}
+            myInventoryIds={myInventory}
+            onToggleItem={(itemId) => {
+              const nextItems = me.items.includes(itemId)
+                ? me.items.filter((i) => i !== itemId)
+                : [...me.items, itemId];
+              if (isSimTrade) {
+                setActiveTradeSession({
+                  ...activeTradeSession,
+                  a: amA ? { ...me, items: nextItems, confirmed: false } : partner,
+                  b: amA ? partner : { ...me, items: nextItems, confirmed: false },
+                  updatedAt: Date.now(),
+                });
+              } else {
+                mp.updateTradeOffer(activeTradeSession.id, nextItems);
+              }
+            }}
+            onToggleConfirm={(nextConfirmed) => {
+              if (isSimTrade) {
+                if (nextConfirmed) {
+                  saveP2pTradeSwap({
+                    current: profile,
+                    giveIds: me.items,
+                    receiveIds: partner.items,
+                  })
+                    .then((updated) => {
+                      setProfile(updated);
+                      gameAudio.playMissionComplete();
+                      showToast(`Tukar barang simulasi dengan ${partner.name} selesai!`);
+                      setActiveTradeSession(null);
+                      setIsSimTrade(false);
+                    })
+                    .catch(() => showToast('Gagal menyimpan hasil tukar barang.'));
+                } else {
+                  setActiveTradeSession({
+                    ...activeTradeSession,
+                    a: amA ? { ...me, confirmed: false } : partner,
+                    b: amA ? partner : { ...me, confirmed: false },
+                    updatedAt: Date.now(),
+                  });
+                }
+              } else {
+                mp.confirmTrade(activeTradeSession.id, nextConfirmed);
+              }
+            }}
+            onCancel={() => {
+              if (!isSimTrade) mp.cancelTrade(activeTradeSession.id);
+              setActiveTradeSession(null);
+              setIsSimTrade(false);
+            }}
+          />
+        );
+      })()}
+
       {jailState && (
         <JailModal
           crimeTitle={jailState.crimeTitle}
@@ -1440,6 +2164,14 @@ function AsnRebelApp() {
           onRelease={handleReleaseFromJail}
         />
       )}
+
+      {/* Lightweight fade overlay for smooth Mall & MPP interior enter/exit transition */}
+      <div
+        aria-hidden="true"
+        className={`fixed inset-0 z-[70] bg-slate-950 pointer-events-none transition-opacity duration-200 ${
+          mallFading ? 'opacity-100' : 'opacity-0'
+        }`}
+      />
     </div>
   );
 }

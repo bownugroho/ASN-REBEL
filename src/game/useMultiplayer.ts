@@ -4,8 +4,10 @@ import type {
   CharacterProfile,
   ChatMessage,
   ClientToServerMessage,
+  MoneyRequestPayload,
   NetPlayer,
   ServerToClientMessage,
+  TradeSessionPayload,
   WorldEventState,
 } from '../shared/types';
 import type { Indramayu3DEngine } from './world3d';
@@ -19,6 +21,25 @@ interface UseMultiplayerOptions {
   engineRef: React.MutableRefObject<Indramayu3DEngine | null>;
   onNotice?: (message: string) => void;
   onWorldEvent?: (event: WorldEventState) => void;
+  onMoneyIncoming?: (req: MoneyRequestPayload) => void;
+  onMoneyResolved?: (ev: {
+    requestId: string;
+    accepted: boolean;
+    amount: number;
+    fromClientId: string;
+    fromName: string;
+    toClientId: string;
+    toName: string;
+  }) => void;
+  onTradeInvited?: (ev: { fromClientId: string; fromName: string; fromAgency: AgencyId }) => void;
+  onTradeState?: (session: TradeSessionPayload) => void;
+  onTradeCancelled?: (reason: string) => void;
+  onTradeComplete?: (ev: {
+    tradeId: string;
+    givenItems: string[];
+    receivedItems: string[];
+    partnerName: string;
+  }) => void;
 }
 
 export function useMultiplayer({
@@ -27,12 +48,24 @@ export function useMultiplayer({
   engineRef,
   onNotice,
   onWorldEvent,
+  onMoneyIncoming,
+  onMoneyResolved,
+  onTradeInvited,
+  onTradeState,
+  onTradeCancelled,
+  onTradeComplete,
 }: UseMultiplayerOptions) {
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const profileRef = useRef<CharacterProfile | null>(profile);
   const onNoticeRef = useRef(onNotice);
   const onWorldEventRef = useRef(onWorldEvent);
+  const onMoneyIncomingRef = useRef(onMoneyIncoming);
+  const onMoneyResolvedRef = useRef(onMoneyResolved);
+  const onTradeInvitedRef = useRef(onTradeInvited);
+  const onTradeStateRef = useRef(onTradeState);
+  const onTradeCancelledRef = useRef(onTradeCancelled);
+  const onTradeCompleteRef = useRef(onTradeComplete);
   const myClientIdRef = useRef('');
   const playersRef = useRef<Map<string, NetPlayer>>(new Map());
   const vehiclesRef = useRef<Map<string, import('../shared/types').NetVehicle>>(new Map());
@@ -50,6 +83,12 @@ export function useMultiplayer({
   profileRef.current = profile;
   onNoticeRef.current = onNotice;
   onWorldEventRef.current = onWorldEvent;
+  onMoneyIncomingRef.current = onMoneyIncoming;
+  onMoneyResolvedRef.current = onMoneyResolved;
+  onTradeInvitedRef.current = onTradeInvited;
+  onTradeStateRef.current = onTradeState;
+  onTradeCancelledRef.current = onTradeCancelled;
+  onTradeCompleteRef.current = onTradeComplete;
 
   const syncEngine = useCallback(() => {
     const engine = engineRef.current;
@@ -64,7 +103,11 @@ export function useMultiplayer({
   const sendRaw = useCallback((msg: ClientToServerMessage) => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(msg));
+      try {
+        ws.send(JSON.stringify(msg));
+      } catch {
+        // Ignore transient send errors; reconnect handler will recover
+      }
     }
   }, []);
 
@@ -121,6 +164,47 @@ export function useMultiplayer({
     [sendRaw]
   );
 
+  const sendMoneyRequest = useCallback(
+    (targetClientId: string, amount: number, note?: string) => {
+      sendRaw({ type: 'money:request', targetClientId, amount, note });
+    },
+    [sendRaw]
+  );
+
+  const respondMoneyRequest = useCallback(
+    (requestId: string, accepted: boolean) => {
+      sendRaw({ type: 'money:respond', requestId, accepted });
+    },
+    [sendRaw]
+  );
+
+  const sendTradeInvite = useCallback(
+    (targetClientId: string) => sendRaw({ type: 'trade:invite', targetClientId }),
+    [sendRaw]
+  );
+
+  const respondTradeInvite = useCallback(
+    (fromClientId: string, accepted: boolean) =>
+      sendRaw({ type: 'trade:respondInvite', fromClientId, accepted }),
+    [sendRaw]
+  );
+
+  const updateTradeOffer = useCallback(
+    (tradeId: string, items: string[]) => sendRaw({ type: 'trade:update', tradeId, items }),
+    [sendRaw]
+  );
+
+  const confirmTrade = useCallback(
+    (tradeId: string, confirmed: boolean) =>
+      sendRaw({ type: 'trade:confirm', tradeId, confirmed }),
+    [sendRaw]
+  );
+
+  const cancelTrade = useCallback(
+    (tradeId: string) => sendRaw({ type: 'trade:cancel', tradeId }),
+    [sendRaw]
+  );
+
   const sendProfileUpdate = useCallback(
     (p: CharacterProfile) => {
       sendRaw({
@@ -132,6 +216,13 @@ export function useMultiplayer({
           agency: p.agency,
           uniformStyle: p.uniformStyle,
           hijab: p.hijab,
+          bodySize: p.bodySize,
+          skinTone: p.skinTone,
+          faceShape: p.faceShape,
+          hairStyle: p.hairStyle,
+          hairColor: p.hairColor,
+          shirtColor: p.shirtColor,
+          pantsColor: p.pantsColor,
         },
       });
     },
@@ -146,6 +237,16 @@ export function useMultiplayer({
 
     let cancelled = false;
     let attempt = 0;
+    let connectTimeoutId: number | null = null;
+
+    const scheduleReconnect = () => {
+      if (cancelled) return;
+      attempt += 1;
+      setConnState('reconnecting');
+      const delay = Math.min(6000, 900 * attempt);
+      if (reconnectTimerRef.current !== null) clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = window.setTimeout(connect, delay);
+    };
 
     const connect = () => {
       if (cancelled) return;
@@ -153,12 +254,39 @@ export function useMultiplayer({
 
       const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
       const url = `${proto}://${window.location.host}/ws`;
-      const ws = new WebSocket(url);
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(url);
+      } catch (err) {
+        console.warn('WebSocket init failed, retrying:', err);
+        scheduleReconnect();
+        return;
+      }
       wsRef.current = ws;
 
+      // Guard against hanging handshakes on slow/proxied mobile networks
+      if (connectTimeoutId !== null) clearTimeout(connectTimeoutId);
+      connectTimeoutId = window.setTimeout(() => {
+        if (ws.readyState === WebSocket.CONNECTING) {
+          try {
+            ws.close();
+          } catch {
+            // ignore
+          }
+        }
+      }, 10000);
+
       ws.onopen = () => {
+        if (connectTimeoutId !== null) {
+          clearTimeout(connectTimeoutId);
+          connectTimeoutId = null;
+        }
         if (cancelled) {
-          ws.close();
+          try {
+            ws.close();
+          } catch {
+            // ignore
+          }
           return;
         }
         attempt = 0;
@@ -175,6 +303,13 @@ export function useMultiplayer({
             agency: currentProfile.agency,
             uniformStyle: currentProfile.uniformStyle,
             hijab: currentProfile.hijab,
+            bodySize: currentProfile.bodySize,
+            skinTone: currentProfile.skinTone,
+            faceShape: currentProfile.faceShape,
+            hairStyle: currentProfile.hairStyle,
+            hairColor: currentProfile.hairColor,
+            shirtColor: currentProfile.shirtColor,
+            pantsColor: currentProfile.pantsColor,
           },
           x: pos.x,
           y: pos.y,
@@ -253,20 +388,49 @@ export function useMultiplayer({
             engineRef.current?.addHornRing(msg.x, msg.y);
             break;
           }
+          case 'money:incoming': {
+            onMoneyIncomingRef.current?.(msg.request);
+            break;
+          }
+          case 'money:resolved': {
+            onMoneyResolvedRef.current?.(msg);
+            break;
+          }
+          case 'trade:invited': {
+            onTradeInvitedRef.current?.(msg);
+            break;
+          }
+          case 'trade:state': {
+            onTradeStateRef.current?.(msg.session);
+            break;
+          }
+          case 'trade:cancelled': {
+            onTradeCancelledRef.current?.(msg.reason);
+            break;
+          }
+          case 'trade:complete': {
+            onTradeCompleteRef.current?.(msg);
+            break;
+          }
         }
       };
 
       ws.onclose = () => {
+        if (connectTimeoutId !== null) {
+          clearTimeout(connectTimeoutId);
+          connectTimeoutId = null;
+        }
         if (cancelled) return;
         wsRef.current = null;
-        attempt += 1;
-        setConnState('reconnecting');
-        const delay = Math.min(5000, 900 * attempt);
-        reconnectTimerRef.current = window.setTimeout(connect, delay);
+        scheduleReconnect();
       };
 
       ws.onerror = () => {
-        ws.close();
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
       };
     };
 
@@ -274,12 +438,20 @@ export function useMultiplayer({
 
     return () => {
       cancelled = true;
+      if (connectTimeoutId !== null) {
+        clearTimeout(connectTimeoutId);
+        connectTimeoutId = null;
+      }
       if (reconnectTimerRef.current !== null) {
         clearTimeout(reconnectTimerRef.current);
         reconnectTimerRef.current = null;
       }
       if (wsRef.current) {
-        wsRef.current.close();
+        try {
+          wsRef.current.close();
+        } catch {
+          // ignore
+        }
         wsRef.current = null;
       }
     };
@@ -300,5 +472,12 @@ export function useMultiplayer({
     sendChat,
     announceMissionComplete,
     sendProfileUpdate,
+    sendMoneyRequest,
+    respondMoneyRequest,
+    sendTradeInvite,
+    respondTradeInvite,
+    updateTradeOffer,
+    confirmTrade,
+    cancelTrade,
   };
 }

@@ -23,11 +23,16 @@ import {
 import firebaseConfig from '../../firebase-applet-config.json';
 import {
   AgencyId,
+  type BodySize,
   CharacterProfile,
   DISPLAY_NAME_MAX,
   DISPLAY_NAME_MIN,
   DISPLAY_NAME_REGEX,
+  type FaceShape,
+  type FishCatchDef,
   Gender,
+  type HairStyle,
+  isValidHexColor,
   LeaderboardEntry,
   OriginType,
   sanitizeDisplayName,
@@ -122,13 +127,50 @@ export async function loadCharacterProfile(uid: string): Promise<CharacterProfil
     const snap = await getDoc(doc(db, 'characters', uid));
     if (!snap.exists()) return null;
     const d = snap.data();
+    const validAgencies: AgencyId[] = ['pemda', 'kejaksaan', 'pengadilan', 'bpn', 'kpu', 'kemenag', 'guru'];
+    const validUniforms: UniformStyle[] = [
+      'khaki',
+      'korpri',
+      'putih_hitam',
+      'batik',
+      'jas_pejabat',
+      'jaket_rebel',
+      'kasual_mall',
+      'batik_premium',
+    ];
+    const safeGender: Gender = d.gender === 'female' ? 'female' : 'male';
+    const safeAgency: AgencyId = validAgencies.includes(d.agency as AgencyId)
+      ? (d.agency as AgencyId)
+      : 'pemda';
+    const safeUniform: UniformStyle = validUniforms.includes(d.uniformStyle as UniformStyle)
+      ? (d.uniformStyle as UniformStyle)
+      : 'khaki';
     return {
       uid: String(d.uid),
-      name: String(d.name),
-      gender: d.gender as Gender,
-      agency: d.agency as AgencyId,
-      uniformStyle: d.uniformStyle as UniformStyle,
-      hijab: Boolean(d.hijab),
+      name: String(d.name || 'ASN Indramayu'),
+      gender: safeGender,
+      agency: safeAgency,
+      uniformStyle: safeUniform,
+      hijab: safeGender === 'female' ? Boolean(d.hijab) : false,
+      bodySize: (['slim', 'normal', 'muscular', 'stocky'].includes(String(d.bodySize))
+        ? d.bodySize
+        : 'normal') as BodySize,
+      skinTone: isValidHexColor(d.skinTone) ? d.skinTone : '#dca37c',
+      faceShape: (['oval', 'round', 'square', 'diamond'].includes(String(d.faceShape))
+        ? d.faceShape
+        : 'oval') as FaceShape,
+      hairStyle: (['pendek', 'rapi', 'belah_tengah', 'keriting', 'poni', 'kuncir', 'bob', 'panjang'].includes(String(d.hairStyle))
+        ? d.hairStyle
+        : d.gender === 'female'
+          ? 'panjang'
+          : 'rapi') as HairStyle,
+      hairColor: isValidHexColor(d.hairColor)
+        ? d.hairColor
+        : d.gender === 'female'
+          ? '#4a3122'
+          : '#1e242b',
+      shirtColor: isValidHexColor(d.shirtColor) ? d.shirtColor : undefined,
+      pantsColor: isValidHexColor(d.pantsColor) ? d.pantsColor : undefined,
       origin: (d.origin === 'luar_kota' ? 'luar_kota' : 'indramayu') as OriginType,
       originCity: typeof d.originCity === 'string' && d.originCity.trim() ? d.originCity : 'Indramayu',
       housingId:
@@ -147,6 +189,9 @@ export async function loadCharacterProfile(uid: string): Promise<CharacterProfil
         : [...STARTER_OUTFITS],
       ownedVehicles: Array.isArray(d.ownedVehicles) ? (d.ownedVehicles as string[]) : [],
       ownedItems: Array.isArray(d.ownedItems) ? (d.ownedItems as string[]) : [],
+      fishIds: Array.isArray(d.fishIds) ? (d.fishIds as string[]).slice(0, 30) : [],
+      bankBalance: Math.max(0, Math.round(Number(d.bankBalance ?? 0))),
+      workdaysCompleted: Math.min(3, Math.max(0, Math.round(Number(d.workdaysCompleted ?? 0)))),
       totalDeductions: Math.round(Number(d.totalDeductions ?? 0)),
       fineCount: Math.round(Number(d.fineCount ?? 0)),
     };
@@ -179,6 +224,13 @@ export async function createCharacterProfile(params: {
   origin: OriginType;
   originCity: string;
   housingId: string;
+  bodySize?: BodySize;
+  skinTone?: string;
+  faceShape?: FaceShape;
+  hairStyle?: HairStyle;
+  hairColor?: string;
+  shirtColor?: string;
+  pantsColor?: string;
 }): Promise<CharacterProfile> {
   const cleanedName = sanitizeDisplayName(params.name);
   const validationError = validateCharacterDraft(cleanedName);
@@ -188,6 +240,29 @@ export async function createCharacterProfile(params: {
   const safeOrigin: OriginType = params.origin === 'luar_kota' ? 'luar_kota' : 'indramayu';
   const safeCity = (safeOrigin === 'indramayu' ? 'Indramayu' : params.originCity.trim() || 'Bandung').slice(0, 40);
   const safeHousing = (safeOrigin === 'indramayu' ? 'rumah_indramayu' : params.housingId || 'kost_kipas').slice(0, 40);
+  const safeBodySize: BodySize =
+    params.bodySize && ['slim', 'normal', 'muscular', 'stocky'].includes(params.bodySize)
+      ? params.bodySize
+      : 'normal';
+  const safeFaceShape: FaceShape =
+    params.faceShape && ['oval', 'round', 'square', 'diamond'].includes(params.faceShape)
+      ? params.faceShape
+      : 'oval';
+  const safeHairStyle: HairStyle =
+    params.hairStyle && ['pendek', 'rapi', 'belah_tengah', 'keriting', 'poni', 'kuncir', 'bob', 'panjang'].includes(params.hairStyle)
+      ? params.hairStyle
+      : params.gender === 'female'
+        ? 'panjang'
+        : 'rapi';
+  const safeSkinTone = isValidHexColor(params.skinTone) ? params.skinTone : '#dca37c';
+  const safeHairColor = isValidHexColor(params.hairColor)
+    ? params.hairColor
+    : params.gender === 'female'
+      ? '#4a3122'
+      : '#1e242b';
+  const safeShirtColor = isValidHexColor(params.shirtColor) ? params.shirtColor : '#c7aa76';
+  const safePantsColor = isValidHexColor(params.pantsColor) ? params.pantsColor : '#8e744b';
+
   const charRef = doc(db, 'characters', params.uid);
   const lbRef = doc(db, 'leaderboard', params.uid);
   const path = `characters/${params.uid}`;
@@ -201,6 +276,13 @@ export async function createCharacterProfile(params: {
       agency: params.agency,
       uniformStyle: params.uniformStyle,
       hijab: safeHijab,
+      bodySize: safeBodySize,
+      skinTone: safeSkinTone,
+      faceShape: safeFaceShape,
+      hairStyle: safeHairStyle,
+      hairColor: safeHairColor,
+      shirtColor: safeShirtColor,
+      pantsColor: safePantsColor,
       origin: safeOrigin,
       originCity: safeCity,
       housingId: safeHousing,
@@ -212,6 +294,9 @@ export async function createCharacterProfile(params: {
       ownedOutfits: [...STARTER_OUTFITS],
       ownedVehicles: [],
       ownedItems: [],
+      fishIds: [],
+      bankBalance: 0,
+      workdaysCompleted: 0,
       totalDeductions: 0,
       fineCount: 0,
       createdAt: serverTimestamp(),
@@ -235,6 +320,13 @@ export async function createCharacterProfile(params: {
       agency: params.agency,
       uniformStyle: params.uniformStyle,
       hijab: safeHijab,
+      bodySize: safeBodySize,
+      skinTone: safeSkinTone,
+      faceShape: safeFaceShape,
+      hairStyle: safeHairStyle,
+      hairColor: safeHairColor,
+      shirtColor: safeShirtColor,
+      pantsColor: safePantsColor,
       origin: safeOrigin,
       originCity: safeCity,
       housingId: safeHousing,
@@ -246,6 +338,9 @@ export async function createCharacterProfile(params: {
       ownedOutfits: [...STARTER_OUTFITS],
       ownedVehicles: [],
       ownedItems: [],
+      fishIds: [],
+      bankBalance: 0,
+      workdaysCompleted: 0,
       totalDeductions: 0,
       fineCount: 0,
     };
@@ -264,6 +359,13 @@ export async function updateCharacterAppearance(params: {
   origin?: OriginType;
   originCity?: string;
   housingId?: string;
+  bodySize?: BodySize;
+  skinTone?: string;
+  faceShape?: FaceShape;
+  hairStyle?: HairStyle;
+  hairColor?: string;
+  shirtColor?: string;
+  pantsColor?: string;
 }): Promise<CharacterProfile> {
   const cleanedName = sanitizeDisplayName(params.name);
   const validationError = validateCharacterDraft(cleanedName);
@@ -273,6 +375,32 @@ export async function updateCharacterAppearance(params: {
   const safeOrigin: OriginType = params.origin ?? params.current.origin;
   const safeCity = (safeOrigin === 'indramayu' ? 'Indramayu' : (params.originCity ?? params.current.originCity).trim() || 'Bandung').slice(0, 40);
   const safeHousing = (safeOrigin === 'indramayu' ? 'rumah_indramayu' : (params.housingId ?? params.current.housingId) || 'kost_kipas').slice(0, 40);
+
+  const safeBodySize: BodySize =
+    params.bodySize && ['slim', 'normal', 'muscular', 'stocky'].includes(params.bodySize)
+      ? params.bodySize
+      : params.current.bodySize || 'normal';
+  const safeFaceShape: FaceShape =
+    params.faceShape && ['oval', 'round', 'square', 'diamond'].includes(params.faceShape)
+      ? params.faceShape
+      : params.current.faceShape || 'oval';
+  const safeHairStyle: HairStyle =
+    params.hairStyle && ['pendek', 'rapi', 'belah_tengah', 'keriting', 'poni', 'kuncir', 'bob', 'panjang'].includes(params.hairStyle)
+      ? params.hairStyle
+      : params.current.hairStyle || (params.gender === 'female' ? 'panjang' : 'rapi');
+  const safeSkinTone = isValidHexColor(params.skinTone)
+    ? params.skinTone
+    : params.current.skinTone || '#dca37c';
+  const safeHairColor = isValidHexColor(params.hairColor)
+    ? params.hairColor
+    : params.current.hairColor || (params.gender === 'female' ? '#4a3122' : '#1e242b');
+  const safeShirtColor = isValidHexColor(params.shirtColor)
+    ? params.shirtColor
+    : params.current.shirtColor || '#c7aa76';
+  const safePantsColor = isValidHexColor(params.pantsColor)
+    ? params.pantsColor
+    : params.current.pantsColor || '#8e744b';
+
   const charRef = doc(db, 'characters', params.current.uid);
   const lbRef = doc(db, 'leaderboard', params.current.uid);
   const path = `characters/${params.current.uid}`;
@@ -285,6 +413,13 @@ export async function updateCharacterAppearance(params: {
       agency: params.agency,
       uniformStyle: params.uniformStyle,
       hijab: safeHijab,
+      bodySize: safeBodySize,
+      skinTone: safeSkinTone,
+      faceShape: safeFaceShape,
+      hairStyle: safeHairStyle,
+      hairColor: safeHairColor,
+      shirtColor: safeShirtColor,
+      pantsColor: safePantsColor,
       origin: safeOrigin,
       originCity: safeCity,
       housingId: safeHousing,
@@ -305,6 +440,13 @@ export async function updateCharacterAppearance(params: {
       agency: params.agency,
       uniformStyle: params.uniformStyle,
       hijab: safeHijab,
+      bodySize: safeBodySize,
+      skinTone: safeSkinTone,
+      faceShape: safeFaceShape,
+      hairStyle: safeHairStyle,
+      hairColor: safeHairColor,
+      shirtColor: safeShirtColor,
+      pantsColor: safePantsColor,
       origin: safeOrigin,
       originCity: safeCity,
       housingId: safeHousing,
@@ -441,11 +583,16 @@ export async function saveSalaryAdjustment(params: {
   deductionAdded: number;
   isFine?: boolean;
   energyGain?: number;
+  workdaysCompleted?: number;
 }): Promise<CharacterProfile> {
   const nextCash = Math.max(0, Math.round(params.current.cash + params.netChange));
   const nextDeductions = Math.max(0, Math.round(params.current.totalDeductions + params.deductionAdded));
   const nextFineCount = params.current.fineCount + (params.isFine ? 1 : 0);
   const nextEnergy = Math.min(100, Math.max(0, Math.round(params.current.energy + (params.energyGain || 0))));
+  const nextWorkdays =
+    params.workdaysCompleted !== undefined
+      ? Math.min(3, Math.max(0, Math.round(params.workdaysCompleted)))
+      : params.current.workdaysCompleted;
   const path = `characters/${params.current.uid}`;
 
   try {
@@ -454,6 +601,7 @@ export async function saveSalaryAdjustment(params: {
       totalDeductions: nextDeductions,
       fineCount: nextFineCount,
       energy: nextEnergy,
+      workdaysCompleted: nextWorkdays,
       updatedAt: serverTimestamp(),
     });
     return {
@@ -462,6 +610,168 @@ export async function saveSalaryAdjustment(params: {
       totalDeductions: nextDeductions,
       fineCount: nextFineCount,
       energy: nextEnergy,
+      workdaysCompleted: nextWorkdays,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function saveBankTransfer(params: {
+  current: CharacterProfile;
+  amount: number;
+  direction: 'deposit' | 'withdraw';
+}): Promise<CharacterProfile> {
+  const amt = Math.max(0, Math.floor(params.amount));
+  if (amt <= 0) throw new Error('Nominal transaksi harus lebih dari Rp 0.');
+  const curCash = Math.max(0, Math.round(params.current.cash));
+  const curBank = Math.max(0, Math.round(params.current.bankBalance || 0));
+
+  let nextCash = curCash;
+  let nextBank = curBank;
+  if (params.direction === 'deposit') {
+    if (amt > curCash) throw new Error('Uang tunai di dompet tidak cukup.');
+    nextCash = curCash - amt;
+    nextBank = curBank + amt;
+  } else {
+    if (amt > curBank) throw new Error('Saldo Bank BRI tidak cukup.');
+    nextBank = curBank - amt;
+    nextCash = curCash + amt;
+  }
+  const path = `characters/${params.current.uid}`;
+  try {
+    await updateDoc(doc(db, 'characters', params.current.uid), {
+      cash: nextCash,
+      bankBalance: nextBank,
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      ...params.current,
+      cash: nextCash,
+      bankBalance: nextBank,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function saveCatchFish(params: {
+  current: CharacterProfile;
+  fish: FishCatchDef;
+  energyCost?: number;
+}): Promise<CharacterProfile> {
+  const existing = Array.isArray(params.current.fishIds) ? params.current.fishIds : [];
+  if (existing.length >= 30) {
+    throw new Error('Keranjang ikan penuh (maks. 30 ekor)! Jual dulu ke Pasar Ikan Karangsong.');
+  }
+  const nextFishIds = [...existing, params.fish.id].slice(0, 30);
+  const nextXp = params.current.xp + Math.max(0, Math.min(200, Math.round(params.fish.xp)));
+  const nextEnergy = Math.max(5, Math.min(100, Math.round(params.current.energy - (params.energyCost ?? 6))));
+  const path = `characters/${params.current.uid}`;
+
+  try {
+    await updateDoc(doc(db, 'characters', params.current.uid), {
+      fishIds: nextFishIds,
+      xp: nextXp,
+      energy: nextEnergy,
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      ...params.current,
+      fishIds: nextFishIds,
+      xp: nextXp,
+      energy: nextEnergy,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function saveSellFish(params: {
+  current: CharacterProfile;
+  fishIdsRemaining: string[];
+  payout: number;
+}): Promise<CharacterProfile> {
+  const safePayout = Math.max(0, Math.min(4500000, Math.round(params.payout)));
+  const nextCash = params.current.cash + safePayout;
+  const nextFishIds = params.fishIdsRemaining.slice(0, 30);
+  const path = `characters/${params.current.uid}`;
+
+  try {
+    await updateDoc(doc(db, 'characters', params.current.uid), {
+      cash: nextCash,
+      fishIds: nextFishIds,
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      ...params.current,
+      cash: nextCash,
+      fishIds: nextFishIds,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function saveP2pMoneyChange(params: {
+  current: CharacterProfile;
+  delta: number;
+}): Promise<CharacterProfile> {
+  const safeDelta = Math.max(-5000000, Math.min(5000000, Math.round(params.delta)));
+  const nextCash = Math.max(0, Math.min(999999999, Math.round(params.current.cash + safeDelta)));
+  const path = `characters/${params.current.uid}`;
+  try {
+    await updateDoc(doc(db, 'characters', params.current.uid), {
+      cash: nextCash,
+      updatedAt: serverTimestamp(),
+    });
+    return { ...params.current, cash: nextCash };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function saveP2pTradeSwap(params: {
+  current: CharacterProfile;
+  giveIds: string[];
+  receiveIds: string[];
+}): Promise<CharacterProfile> {
+  const nextOwned = [...(params.current.ownedItems || [])];
+  const nextFish = [...(params.current.fishIds || [])];
+
+  const removeOne = (arr: string[], id: string): boolean => {
+    const idx = arr.indexOf(id);
+    if (idx === -1) return false;
+    arr.splice(idx, 1);
+    return true;
+  };
+
+  for (const id of params.giveIds) {
+    if (id.startsWith('fish_')) {
+      removeOne(nextFish, id);
+    } else {
+      removeOne(nextOwned, id);
+    }
+  }
+  for (const id of params.receiveIds) {
+    if (id.startsWith('fish_')) {
+      if (nextFish.length < 30) nextFish.push(id);
+    } else {
+      if (nextOwned.length < 30) nextOwned.push(id);
+    }
+  }
+
+  const path = `characters/${params.current.uid}`;
+  try {
+    await updateDoc(doc(db, 'characters', params.current.uid), {
+      ownedItems: nextOwned.slice(0, 30),
+      fishIds: nextFish.slice(0, 30),
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      ...params.current,
+      ownedItems: nextOwned.slice(0, 30),
+      fishIds: nextFish.slice(0, 30),
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);

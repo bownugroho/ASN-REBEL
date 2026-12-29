@@ -19,6 +19,44 @@ export type UniformStyle =
   | 'kasual_mall'
   | 'batik_premium';
 
+export type BodySize = 'slim' | 'normal' | 'muscular' | 'stocky';
+
+export type FaceShape = 'oval' | 'round' | 'square' | 'diamond';
+
+export type HairStyle =
+  | 'pendek'
+  | 'rapi'
+  | 'belah_tengah'
+  | 'keriting'
+  | 'poni'
+  | 'kuncir'
+  | 'bob'
+  | 'panjang';
+
+export interface CharacterAppearanceFields {
+  bodySize?: BodySize;
+  skinTone?: string;
+  faceShape?: FaceShape;
+  hairStyle?: HairStyle;
+  hairColor?: string;
+  shirtColor?: string;
+  pantsColor?: string;
+}
+
+export interface ResolvedAppearance {
+  gender: Gender;
+  agency: AgencyId;
+  uniformStyle: UniformStyle;
+  hijab: boolean;
+  bodySize: BodySize;
+  skinTone: string;
+  faceShape: FaceShape;
+  hairStyle: HairStyle;
+  hairColor: string;
+  shirtColor: string;
+  pantsColor: string;
+}
+
 export type VehicleKind =
   | 'motor_dinas'
   | 'motor_sport'
@@ -55,14 +93,19 @@ export type WorldEventKind =
   | 'razia'
   | 'apel_pagi';
 
-export type NpcRole = 'pedagang' | 'pengamen' | 'supir_angkot' | 'warga' | 'pedemo';
+export type NpcRole = 'pedagang' | 'pengamen' | 'supir_angkot' | 'warga' | 'pedemo' | 'pengepul_ikan';
+
+export function isMotorcycleKind(kind: VehicleKind): boolean {
+  return kind === 'motor_dinas' || kind === 'motor_sport';
+}
 
 export const DISPLAY_NAME_MIN = 2;
 export const DISPLAY_NAME_MAX = 20;
 export const DISPLAY_NAME_REGEX = /^[a-zA-Z0-9 .,'_\-]+$/;
 export const CHAT_MAX_LENGTH = 160;
 export const STARTING_CASH = 450000;
-export const PAYDAY_INTERVAL_SEC = 120; // 2 minutes = 1 bulan gaji ASN
+export const WORKDAYS_PER_PAYDAY = 3; // Gajian ASN otomatis tiap 3 hari kerja selesai (absen datang + pulang)
+export const PAYDAY_INTERVAL_SEC = 600; // Legacy reference (diganti siklus 3 hari kerja)
 export const DAY_LENGTH_SEC = 240; // 4 minutes = 1 hari penuh (Pagi -> Siang -> Sore -> Malam)
 export const ESELON_IV_MIN_LEVEL = 3; // Level 3 (Kasubag / Eselon IV) ke atas boleh bawa mobil dinas
 export const ABSEN_FINE_AMOUNT = 50000; // Denda tidak absen datang / pulang
@@ -306,6 +349,272 @@ export const AGENCY_MAP: Record<AgencyId, AgencyMeta> = AGENCIES.reduce(
   {} as Record<AgencyId, AgencyMeta>
 );
 
+export type AgencyHatStyle = 'none' | 'garrison_cap' | 'beret';
+
+export interface AgencyUniformSpec {
+  agency: AgencyId;
+  label: string;
+  summary: string;
+  defaultUniformStyle: UniformStyle;
+  shirt: string;
+  pants: string;
+  collar: string;
+  belt: string;
+  buckle: string;
+  hijab: string;
+  epaulette?: string;
+  epauletteStripe?: string;
+  hatStyle: AgencyHatStyle;
+  hatColor?: string;
+  hatTrim?: string;
+  hatLabel?: string;
+  chestLabel: string;
+  chestTagBg: string;
+  chestTagFg: string;
+  chestEmblemBg: string;
+  chestEmblemAccent: string;
+  nameTagDefault: string;
+  nameTagBg: string;
+  nameTagFg: string;
+  armPatchBg: string;
+  armPatchBorder: string;
+  armArcColor?: string;
+  pocketPinColor?: string;
+  hasWingPin?: boolean;
+  hasGoldCuff?: boolean;
+  hasFlagPatch: boolean;
+  isBatik: boolean;
+  referenceImage?: string;
+}
+
+export const AGENCY_UNIFORMS: Record<AgencyId, AgencyUniformSpec> = {
+  pemda: {
+    agency: 'pemda',
+    label: 'PDH Khaki Pemda',
+    summary: 'Kemeja & celana khaki, pangkat emas, atribut Pemerintah Daerah.',
+    defaultUniformStyle: 'khaki',
+    shirt: '#c4ae89',
+    pants: '#b89f74',
+    collar: '#c4ae89',
+    belt: '#4a3222',
+    buckle: '#d4af37',
+    hijab: '#b89f74',
+    epaulette: '#c4ae89',
+    epauletteStripe: '#d4af37',
+    hatStyle: 'none',
+    chestLabel: 'PEMERINTAH DAERAH',
+    chestTagBg: '#c4ae89',
+    chestTagFg: '#1e1b18',
+    chestEmblemBg: '#d4af37',
+    chestEmblemAccent: '#8a6510',
+    nameTagDefault: 'NAMA PEGAWAI',
+    nameTagBg: '#111827',
+    nameTagFg: '#fbbf24',
+    armPatchBg: '#1d4ed8',
+    armPatchBorder: '#eab308',
+    armArcColor: '#eab308',
+    hasFlagPatch: true,
+    isBatik: false,
+    referenceImage: '/assets/aistudio/Gemini_Generated_Image__3__15ae29c1.png',
+  },
+  kejaksaan: {
+    agency: 'kejaksaan',
+    label: 'PDH Cokelat Kejaksaan RI',
+    summary: 'Kemeja & celana cokelat tua, peci/mut berlis emas, emblem Kejaksaan.',
+    defaultUniformStyle: 'khaki',
+    shirt: '#422a1b',
+    pants: '#422a1b',
+    collar: '#422a1b',
+    belt: '#2c1a10',
+    buckle: '#d4af37',
+    hijab: '#362013',
+    epaulette: '#362013',
+    epauletteStripe: '#e0b84c',
+    hatStyle: 'garrison_cap',
+    hatColor: '#422a1b',
+    hatTrim: '#d4af37',
+    hatLabel: 'Peci / Mut Cokelat Tua',
+    chestLabel: 'KEJAKSAAN R.I.',
+    chestTagBg: '#2c1a10',
+    chestTagFg: '#fbbf24',
+    chestEmblemBg: '#d4af37',
+    chestEmblemAccent: '#15803d',
+    nameTagDefault: 'NAMA PEGAWAI',
+    nameTagBg: '#1a120c',
+    nameTagFg: '#fbbf24',
+    armPatchBg: '#166534',
+    armPatchBorder: '#d4af37',
+    armArcColor: '#d4af37',
+    hasWingPin: true,
+    hasFlagPatch: true,
+    isBatik: false,
+    referenceImage: '/assets/aistudio/Gemini_Generated_Image__2__4b81090d.png',
+  },
+  pengadilan: {
+    agency: 'pengadilan',
+    label: 'PDH Navy Pengadilan Negeri',
+    summary: 'Kemeja & celana biru navy, peci/mut navy berlis emas, emblem MA.',
+    defaultUniformStyle: 'khaki',
+    shirt: '#14243e',
+    pants: '#14243e',
+    collar: '#14243e',
+    belt: '#2b241d',
+    buckle: '#d4af37',
+    hijab: '#14243e',
+    epaulette: '#101d33',
+    epauletteStripe: '#e0b84c',
+    hatStyle: 'garrison_cap',
+    hatColor: '#14243e',
+    hatTrim: '#d4af37',
+    hatLabel: 'Peci / Mut Biru Navy',
+    chestLabel: 'PENGADILAN NEGERI',
+    chestTagBg: '#14243e',
+    chestTagFg: '#fbbf24',
+    chestEmblemBg: '#d4af37',
+    chestEmblemAccent: '#1e3a8a',
+    nameTagDefault: 'NAMA PEGAWAI',
+    nameTagBg: '#0f172a',
+    nameTagFg: '#fbbf24',
+    armPatchBg: '#1d4ed8',
+    armPatchBorder: '#d4af37',
+    armArcColor: '#d4af37',
+    hasWingPin: true,
+    hasFlagPatch: true,
+    isBatik: false,
+    referenceImage: '/assets/aistudio/Gemini_Generated_Image__5__8ce94c0c.png',
+  },
+  bpn: {
+    agency: 'bpn',
+    label: 'PDH Krem & Baret ATR/BPN',
+    summary: 'Kemeja krem gading, celana khaki, baret hitam beremblem emas.',
+    defaultUniformStyle: 'putih_hitam',
+    shirt: '#ded9cb',
+    pants: '#b8a37d',
+    collar: '#ded9cb',
+    belt: '#4a3423',
+    buckle: '#c9a24b',
+    hijab: '#b8a37d',
+    epaulette: '#1c2536',
+    epauletteStripe: '#e0b84c',
+    hatStyle: 'beret',
+    hatColor: '#1c2430',
+    hatTrim: '#d4af37',
+    hatLabel: 'Baret Hitam ATR/BPN',
+    chestLabel: 'ATR / BPN',
+    chestTagBg: '#ded9cb',
+    chestTagFg: '#111827',
+    chestEmblemBg: '#0284c7',
+    chestEmblemAccent: '#eab308',
+    nameTagDefault: 'NAMA PEGAWAI',
+    nameTagBg: '#111827',
+    nameTagFg: '#fbbf24',
+    armPatchBg: '#0369a1',
+    armPatchBorder: '#eab308',
+    armArcColor: '#0284c7',
+    hasWingPin: true,
+    hasFlagPatch: true,
+    isBatik: false,
+    referenceImage: '/assets/aistudio/Gemini_Generated_Image__1__f97496ae.png',
+  },
+  kpu: {
+    agency: 'kpu',
+    label: 'PDH Navy Taktis KPU',
+    summary: 'Kemeja biru navy, celana khaki, emblem KPU & pin KPU Melayani.',
+    defaultUniformStyle: 'khaki',
+    shirt: '#15233c',
+    pants: '#c4b08b',
+    collar: '#15233c',
+    belt: '#2d2620',
+    buckle: '#d4af37',
+    hijab: '#15233c',
+    epaulette: '#101b30',
+    epauletteStripe: '#475569',
+    hatStyle: 'none',
+    chestLabel: 'KPU',
+    chestTagBg: '#101b30',
+    chestTagFg: '#fbbf24',
+    chestEmblemBg: '#dc2626',
+    chestEmblemAccent: '#111827',
+    nameTagDefault: 'NAMA',
+    nameTagBg: '#0f172a',
+    nameTagFg: '#fbbf24',
+    armPatchBg: '#dc2626',
+    armPatchBorder: '#f8fafc',
+    armArcColor: '#fbbf24',
+    pocketPinColor: '#d4af37',
+    hasFlagPatch: true,
+    isBatik: false,
+    referenceImage: '/assets/aistudio/Gemini_Generated_Image_a3fb6098.png',
+  },
+  kemenag: {
+    agency: 'kemenag',
+    label: 'PDH Putih Hitam Kemenag',
+    summary: 'Kemeja putih bersih, celana hitam, sabuk gesper emas & emblem Kemenag.',
+    defaultUniformStyle: 'putih_hitam',
+    shirt: '#f1f5f9',
+    pants: '#1e242b',
+    collar: '#f1f5f9',
+    belt: '#111827',
+    buckle: '#d4af37',
+    hijab: '#1e242b',
+    epaulette: '#e2e8f0',
+    epauletteStripe: '#15803d',
+    hatStyle: 'none',
+    chestLabel: 'KEMENAG RI',
+    chestTagBg: '#f1f5f9',
+    chestTagFg: '#14532d',
+    chestEmblemBg: '#15803d',
+    chestEmblemAccent: '#eab308',
+    nameTagDefault: 'NAMA PEGAWAI',
+    nameTagBg: '#111827',
+    nameTagFg: '#fbbf24',
+    armPatchBg: '#15803d',
+    armPatchBorder: '#eab308',
+    armArcColor: '#15803d',
+    hasFlagPatch: true,
+    isBatik: false,
+  },
+  guru: {
+    agency: 'guru',
+    label: 'Batik Biru Guru / Pendidik',
+    summary: 'Kemeja batik biru royal motif emas-sian, celana navy gelap & pin saku.',
+    defaultUniformStyle: 'korpri',
+    shirt: '#1d4f91',
+    pants: '#1c2538',
+    collar: '#1d4f91',
+    belt: '#181c24',
+    buckle: '#d4af37',
+    hijab: '#1c2538',
+    hatStyle: 'none',
+    chestLabel: 'GURU',
+    chestTagBg: '#111827',
+    chestTagFg: '#fbbf24',
+    chestEmblemBg: '#d4af37',
+    chestEmblemAccent: '#38bdf8',
+    nameTagDefault: 'NAMA GURU',
+    nameTagBg: '#111827',
+    nameTagFg: '#fbbf24',
+    armPatchBg: '#1d4ed8',
+    armPatchBorder: '#d4af37',
+    pocketPinColor: '#dc2626',
+    hasGoldCuff: true,
+    hasFlagPatch: true,
+    isBatik: true,
+    referenceImage: '/assets/aistudio/Gemini_Generated_Image__4__09f590e9.png',
+  },
+};
+
+export const MALL_OUTFIT_IDS: UniformStyle[] = [
+  'kasual_mall',
+  'jaket_rebel',
+  'batik_premium',
+  'jas_pejabat',
+];
+
+export function isMallOutfit(style: UniformStyle | undefined | null): boolean {
+  return Boolean(style && MALL_OUTFIT_IDS.includes(style));
+}
+
 export interface UniformMeta {
   id: UniformStyle;
   label: string;
@@ -317,9 +626,9 @@ export interface UniformMeta {
 }
 
 export const UNIFORM_STYLES: UniformMeta[] = [
-  { id: 'khaki', label: 'Khaki Dinas', shirt: '#b89b6a', pants: '#8e744b', trim: '#6e5734', freeStarter: true },
-  { id: 'korpri', label: 'Batik Korpri', shirt: '#1d4ed8', pants: '#1e293b', trim: '#93c5fd', freeStarter: true },
-  { id: 'putih_hitam', label: 'Putih Hitam', shirt: '#e2e8f0', pants: '#1e293b', trim: '#475569', freeStarter: true },
+  { id: 'khaki', label: 'Khaki Dinas', shirt: '#c4ae89', pants: '#b89f74', trim: '#6e5734', freeStarter: true },
+  { id: 'korpri', label: 'Batik Korpri', shirt: '#1d4f91', pants: '#1c2538', trim: '#93c5fd', freeStarter: true },
+  { id: 'putih_hitam', label: 'Putih Hitam', shirt: '#f1f5f9', pants: '#1e242b', trim: '#475569', freeStarter: true },
   { id: 'batik', label: 'Batik Dermayu', shirt: '#b45309', pants: '#292524', trim: '#fcd34d', freeStarter: true },
   { id: 'kasual_mall', label: 'Kemeja Mall', shirt: '#0ea5e9', pants: '#334155', trim: '#e0f2fe', freeStarter: false, price: 180000 },
   { id: 'jaket_rebel', label: 'Jaket Rebel', shirt: '#991b1b', pants: '#18181b', trim: '#fca5a5', freeStarter: false, price: 320000 },
@@ -334,6 +643,141 @@ export const UNIFORM_MAP: Record<UniformStyle, UniformMeta> = UNIFORM_STYLES.red
   },
   {} as Record<UniformStyle, UniformMeta>
 );
+
+export const SKIN_TONES: Array<{ id: string; label: string; hex: string }> = [
+  { id: 'porcelain', label: 'Putih Cerah', hex: '#f8e0d0' },
+  { id: 'fair', label: 'Putih Hangat', hex: '#f1c8a8' },
+  { id: 'light_ivory', label: 'Gading', hex: '#e8b896' },
+  { id: 'warm_sand', label: 'Kuning Langsat', hex: '#dca37c' },
+  { id: 'golden', label: 'Sawo Muda', hex: '#cf8f63' },
+  { id: 'tan', label: 'Sawo Matang', hex: '#ba7a4f' },
+  { id: 'caramel', label: 'Karamel', hex: '#a3653e' },
+  { id: 'bronze', label: 'Perunggu', hex: '#8a5232' },
+  { id: 'cocoa', label: 'Cokelat Tua', hex: '#6d3f25' },
+  { id: 'espresso', label: 'Gelap Eksotis', hex: '#4e2c1a' },
+];
+
+export const BODY_SIZES: Array<{ id: BodySize; label: string; desc: string }> = [
+  { id: 'slim', label: 'Ramping', desc: 'Tinggi & ringan' },
+  { id: 'normal', label: 'Normal', desc: 'Proporsional' },
+  { id: 'muscular', label: 'Atletis', desc: 'Bahu bidang' },
+  { id: 'stocky', label: 'Berisi', desc: 'Tegar & berisi' },
+];
+
+export const FACE_SHAPES: Array<{ id: FaceShape; label: string }> = [
+  { id: 'oval', label: 'Oval' },
+  { id: 'round', label: 'Bulat' },
+  { id: 'square', label: 'Kotak' },
+  { id: 'diamond', label: 'Berlian' },
+];
+
+export const HAIR_STYLES: Array<{ id: HairStyle; label: string }> = [
+  { id: 'pendek', label: 'Pendek' },
+  { id: 'rapi', label: 'Rapi ASN' },
+  { id: 'belah_tengah', label: 'Belah Tengah' },
+  { id: 'keriting', label: 'Keriting' },
+  { id: 'poni', label: 'Poni' },
+  { id: 'kuncir', label: 'Kuncir' },
+  { id: 'bob', label: 'Bob' },
+  { id: 'panjang', label: 'Panjang' },
+];
+
+export const HAIR_COLORS: Array<{ label: string; hex: string }> = [
+  { label: 'Hitam', hex: '#1e242b' },
+  { label: 'Cokelat Tua', hex: '#4a3122' },
+  { label: 'Kastanye', hex: '#7c4328' },
+  { label: 'Pirang', hex: '#d4a359' },
+  { label: 'Merah Marun', hex: '#7f1d1d' },
+  { label: 'Abu Perak', hex: '#94a3b8' },
+  { label: 'Biru Malam', hex: '#1e3a8a' },
+  { label: 'Toska', hex: '#0f766e' },
+];
+
+export const SHIRT_COLORS: Array<{ label: string; hex: string }> = [
+  { label: 'Khaki', hex: '#c7aa76' },
+  { label: 'Korpri Biru', hex: '#2563eb' },
+  { label: 'Putih Cerah', hex: '#f1f5f9' },
+  { label: 'Merah', hex: '#dc2626' },
+  { label: 'Oranye', hex: '#ea580c' },
+  { label: 'Kuning Emas', hex: '#eab308' },
+  { label: 'Hijau Mint', hex: '#10b981' },
+  { label: 'Biru Langit', hex: '#0ea5e9' },
+  { label: 'Ungu', hex: '#7c3aed' },
+  { label: 'Merah Muda', hex: '#ec4899' },
+  { label: 'Cokelat Batik', hex: '#92400e' },
+  { label: 'Hitam', hex: '#1e293b' },
+];
+
+export const PANTS_COLORS: Array<{ label: string; hex: string }> = [
+  { label: 'Hitam', hex: '#1e293b' },
+  { label: 'Abu Tua', hex: '#475569' },
+  { label: 'Khaki Tua', hex: '#8e744b' },
+  { label: 'Jeans Biru', hex: '#2563eb' },
+  { label: 'Navy', hex: '#1e3a8a' },
+  { label: 'Cokelat', hex: '#5c4033' },
+  { label: 'Krem', hex: '#d6c7a9' },
+  { label: 'Hijau Army', hex: '#3f6212' },
+];
+
+export const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
+
+export function isValidHexColor(v: unknown): v is string {
+  return typeof v === 'string' && HEX_COLOR_REGEX.test(v);
+}
+
+export function resolveAppearance(
+  profile: Pick<CharacterProfile, 'gender' | 'agency' | 'uniformStyle' | 'hijab'> &
+    CharacterAppearanceFields
+): ResolvedAppearance {
+  const agencyUniform = AGENCY_UNIFORMS[profile.agency] || AGENCY_UNIFORMS.pemda;
+  const uniform = UNIFORM_MAP[profile.uniformStyle] || UNIFORM_MAP.khaki;
+  const wearingMall = isMallOutfit(profile.uniformStyle);
+  const validBodySizes: BodySize[] = ['slim', 'normal', 'muscular', 'stocky'];
+  const validFaceShapes: FaceShape[] = ['oval', 'round', 'square', 'diamond'];
+  const validHairStyles: HairStyle[] = [
+    'pendek',
+    'rapi',
+    'belah_tengah',
+    'keriting',
+    'poni',
+    'kuncir',
+    'bob',
+    'panjang',
+  ];
+
+  const bodySize: BodySize =
+    profile.bodySize && validBodySizes.includes(profile.bodySize)
+      ? profile.bodySize
+      : 'normal';
+  const faceShape: FaceShape =
+    profile.faceShape && validFaceShapes.includes(profile.faceShape)
+      ? profile.faceShape
+      : 'oval';
+  const hairStyle: HairStyle =
+    profile.hairStyle && validHairStyles.includes(profile.hairStyle)
+      ? profile.hairStyle
+      : profile.gender === 'female'
+        ? 'panjang'
+        : 'rapi';
+
+  return {
+    gender: profile.gender === 'female' ? 'female' : 'male',
+    agency: profile.agency,
+    uniformStyle: profile.uniformStyle,
+    hijab: profile.gender === 'female' ? Boolean(profile.hijab) : false,
+    bodySize,
+    skinTone: isValidHexColor(profile.skinTone) ? profile.skinTone : '#dca37c',
+    faceShape,
+    hairStyle,
+    hairColor: isValidHexColor(profile.hairColor)
+      ? profile.hairColor
+      : profile.gender === 'female'
+        ? '#4a3122'
+        : '#1e242b',
+    shirtColor: wearingMall ? uniform.shirt : agencyUniform.shirt,
+    pantsColor: wearingMall ? uniform.pants : agencyUniform.pants,
+  };
+}
 
 export interface AsnRankMeta {
   level: number;
@@ -405,6 +849,9 @@ export const SHOP_ITEMS: ShopItem[] = [
   { id: 'mall_batik_vip', shop: 'mall', name: 'Batik Sutra Indramayu', category: 'pakaian', price: 420000, effectText: 'Buka outfit Batik Sutra', outfitId: 'batik_premium' },
   { id: 'mall_jas', shop: 'mall', name: 'Jas Pejabat Eselon', category: 'pakaian', price: 650000, effectText: 'Buka outfit Jas Pejabat', outfitId: 'jas_pejabat' },
   { id: 'mall_parfum', shop: 'mall', name: 'Parfum & Kacamata Hitam', category: 'aksesori', price: 95000, effectText: '+30 Reputasi Rebel', rebelGain: 30 },
+  { id: 'mall_tws', shop: 'mall', name: 'Earbuds TWS Wireless', category: 'aksesori', price: 145000, effectText: '+20 Energi · Gadget Musik', energyGain: 20 },
+  { id: 'mall_powerbank', shop: 'mall', name: 'Powerbank 20.000 mAh', category: 'kebutuhan', price: 115000, effectText: 'Siap lembur & patroli kota' },
+  { id: 'mall_smartwatch', shop: 'mall', name: 'Smartwatch Sport ASN', category: 'aksesori', price: 285000, effectText: '+25 Reputasi Rebel · Elegan', rebelGain: 25 },
 
   // Cafe Kopi Cimanuk & Tempat Makan
   { id: 'cafe_lengko', shop: 'cafe', name: 'Nasi Lengko Dermayu', category: 'makanan', price: 22000, effectText: 'Energi +40%', energyGain: 40 },
@@ -535,7 +982,7 @@ export const SHOWROOM_VEHICLES: ShowroomVehicle[] = [
   },
 ];
 
-export interface CharacterProfile {
+export interface CharacterProfile extends CharacterAppearanceFields {
   uid: string;
   name: string;
   gender: Gender;
@@ -553,6 +1000,9 @@ export interface CharacterProfile {
   ownedOutfits: UniformStyle[];
   ownedVehicles: string[];
   ownedItems: string[];
+  fishIds: string[];
+  bankBalance: number;
+  workdaysCompleted: number;
   totalDeductions: number;
   fineCount: number;
 }
@@ -1202,7 +1652,7 @@ export interface WorldEventState {
   y?: number;
 }
 
-export interface NetPlayer {
+export interface NetPlayer extends CharacterAppearanceFields {
   clientId: string;
   uid: string;
   name: string;
@@ -1246,17 +1696,61 @@ export interface ChatMessage {
   system?: boolean;
 }
 
+export type ProfileSyncPayload = Pick<
+  CharacterProfile,
+  | 'uid'
+  | 'name'
+  | 'gender'
+  | 'agency'
+  | 'uniformStyle'
+  | 'hijab'
+  | 'bodySize'
+  | 'skinTone'
+  | 'faceShape'
+  | 'hairStyle'
+  | 'hairColor'
+  | 'shirtColor'
+  | 'pantsColor'
+>;
+
+export interface MoneyRequestPayload {
+  id: string;
+  fromClientId: string;
+  fromName: string;
+  fromAgency: AgencyId;
+  toClientId: string;
+  toName: string;
+  amount: number;
+  note?: string;
+  createdAt: number;
+}
+
+export interface TradeParticipantState {
+  clientId: string;
+  name: string;
+  agency: AgencyId;
+  items: string[];
+  confirmed: boolean;
+}
+
+export interface TradeSessionPayload {
+  id: string;
+  a: TradeParticipantState;
+  b: TradeParticipantState;
+  updatedAt: number;
+}
+
 export type ClientToServerMessage =
   | {
       type: 'player:join';
-      profile: Pick<CharacterProfile, 'uid' | 'name' | 'gender' | 'agency' | 'uniformStyle' | 'hijab'>;
+      profile: ProfileSyncPayload;
       x: number;
       y: number;
       angle: number;
     }
   | {
       type: 'player:profileUpdate';
-      profile: Pick<CharacterProfile, 'uid' | 'name' | 'gender' | 'agency' | 'uniformStyle' | 'hijab'>;
+      profile: ProfileSyncPayload;
     }
   | {
       type: 'player:move';
@@ -1272,7 +1766,14 @@ export type ClientToServerMessage =
   | { type: 'vehicle:spawnOwned'; showroomId: string; x: number; y: number; angle: number }
   | { type: 'chat:send'; text: string }
   | { type: 'action:horn'; vehicleId: string }
-  | { type: 'mission:complete'; missionTitle: string; agency: AgencyId };
+  | { type: 'mission:complete'; missionTitle: string; agency: AgencyId }
+  | { type: 'money:request'; targetClientId: string; amount: number; note?: string }
+  | { type: 'money:respond'; requestId: string; accepted: boolean }
+  | { type: 'trade:invite'; targetClientId: string }
+  | { type: 'trade:respondInvite'; fromClientId: string; accepted: boolean }
+  | { type: 'trade:update'; tradeId: string; items: string[] }
+  | { type: 'trade:confirm'; tradeId: string; confirmed: boolean }
+  | { type: 'trade:cancel'; tradeId: string };
 
 export type ServerToClientMessage =
   | {
@@ -1290,7 +1791,33 @@ export type ServerToClientMessage =
   | { type: 'vehicle:enterDenied'; vehicleId: string; reason: string }
   | { type: 'chat:message'; message: ChatMessage }
   | { type: 'event:update'; worldEvent: WorldEventState }
-  | { type: 'fx:horn'; clientId: string; x: number; y: number };
+  | { type: 'fx:horn'; clientId: string; x: number; y: number }
+  | { type: 'money:incoming'; request: MoneyRequestPayload }
+  | {
+      type: 'money:resolved';
+      requestId: string;
+      accepted: boolean;
+      amount: number;
+      fromClientId: string;
+      fromName: string;
+      toClientId: string;
+      toName: string;
+    }
+  | {
+      type: 'trade:invited';
+      fromClientId: string;
+      fromName: string;
+      fromAgency: AgencyId;
+    }
+  | { type: 'trade:state'; session: TradeSessionPayload }
+  | { type: 'trade:cancelled'; tradeId: string; reason: string }
+  | {
+      type: 'trade:complete';
+      tradeId: string;
+      givenItems: string[];
+      receivedItems: string[];
+      partnerName: string;
+    };
 
 export function sanitizeDisplayName(raw: string): string {
   return raw

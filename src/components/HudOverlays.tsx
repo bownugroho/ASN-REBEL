@@ -31,6 +31,7 @@ import {
   XCircle,
   Navigation,
   X,
+  Gauge,
 } from 'lucide-react';
 import {
   AGENCY_MAP,
@@ -46,10 +47,11 @@ import {
   WorldEventState,
 } from '../shared/types';
 import type { ConnectionState } from '../game/useMultiplayer';
-import type { CameraMode, InteractionHint } from '../game/world3d';
+import type { ActionKey, CameraMode, GraphicsQuality, InteractionHint } from '../game/world3d';
 
 interface DailyAttendanceState {
   checkedIn: boolean;
+  lateIn?: boolean;
   checkedOut: boolean;
   dailyMissionDone: boolean;
   missedIn: boolean;
@@ -63,24 +65,28 @@ interface HudOverlaysProps {
   speedKmh: number;
   vehicleLabel: string | null;
   interactionHint: InteractionHint | null;
+  interactionHints?: InteractionHint[];
   activeMission: MissionDef | null;
   activeCrime: CrimeMissionDef | null;
   activeSideQuest: SideQuestDef | null;
   wantedLevel: number;
+  policeEscapeSecLeft?: number | null;
   worldEvent: WorldEventState;
   gameClock: GameClock;
   attendance: DailyAttendanceState;
-  paydaySecondsLeft: number;
+  workdaysCompleted: number;
   waypoint?: { x: number; y: number; label: string } | null;
   playerPos?: { x: number; y: number };
   onClearWaypoint?: () => void;
   cameraMode: CameraMode;
+  graphicsQuality: GraphicsQuality;
   onlineCount: number;
   connState: ConnectionState;
   chatMessages: ChatMessage[];
   muted: boolean;
   onToggleMute: () => void;
   onCycleCamera: () => void;
+  onCycleGraphicsQuality: () => void;
   onOpenMissions: (initialTab?: 'instansi' | 'kriminal' | 'sidequest') => void;
   onOpenCareer: () => void;
   onOpenLeaderboard: () => void;
@@ -91,6 +97,7 @@ interface HudOverlaysProps {
   onSendChat: (text: string) => void;
   onChatFocusChange: (focused: boolean) => void;
   onInteractClick: () => void;
+  onInteractAction?: (key: ActionKey) => void;
   onHornClick: () => void;
   onTouchVector: (x: number, y: number) => void;
   onTouchPedals: (boost: boolean, brake: boolean) => void;
@@ -106,6 +113,12 @@ const CAMERA_LABELS: Record<CameraMode, string> = {
   atas: 'Atas',
 };
 
+const QUALITY_LABELS: Record<GraphicsQuality, string> = {
+  low: 'Low',
+  medium: 'Med',
+  high: 'High',
+};
+
 function formatTimer(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
   const m = Math.floor(s / 60);
@@ -119,24 +132,28 @@ export function HudOverlays({
   speedKmh,
   vehicleLabel,
   interactionHint,
+  interactionHints,
   activeMission,
   activeCrime,
   activeSideQuest,
   wantedLevel,
+  policeEscapeSecLeft,
   worldEvent,
   gameClock,
   attendance,
-  paydaySecondsLeft,
+  workdaysCompleted,
   waypoint,
   playerPos,
   onClearWaypoint,
   cameraMode,
+  graphicsQuality,
   onlineCount,
   connState,
   chatMessages,
   muted,
   onToggleMute,
   onCycleCamera,
+  onCycleGraphicsQuality,
   onOpenMissions,
   onOpenCareer,
   onOpenLeaderboard,
@@ -147,6 +164,7 @@ export function HudOverlays({
   onSendChat,
   onChatFocusChange,
   onInteractClick,
+  onInteractAction,
   onHornClick,
   onTouchVector,
   onTouchPedals,
@@ -171,7 +189,7 @@ export function HudOverlays({
   const [brakePressed, setBrakePressed] = useState(false);
   const [sirenFlash, setSirenFlash] = useState(false);
 
-  const agency = AGENCY_MAP[profile.agency];
+  const agency = AGENCY_MAP[profile.agency] || AGENCY_MAP.pemda;
   const rank = getRankByXp(profile.xp);
   const eventSecondsLeft = Math.max(0, Math.ceil((worldEvent.endsAt - Date.now()) / 1000));
 
@@ -290,25 +308,39 @@ export function HudOverlays({
         ? 'bg-orange-950/92 border-orange-400/55 text-orange-200'
         : 'bg-sky-950/90 border-sky-300/45 text-sky-100';
 
+  const activeHints: InteractionHint[] =
+    interactionHints && interactionHints.length > 0
+      ? interactionHints
+      : interactionHint
+        ? [interactionHint]
+        : [];
+
+  const inCheckInWindow = gameClock.hourFloat >= 7.0 && gameClock.hourFloat < 7.75 && !attendance.checkedIn && !attendance.missedIn;
+  const inCheckInLate = inCheckInWindow && gameClock.hourFloat > 7.5;
+  const inCheckOutWindow = gameClock.hourFloat >= 16.0 && gameClock.hourFloat < 20.5 && !attendance.checkedOut && !attendance.missedOut;
+
   const dailyChecks = [
     {
       key: 'in',
-      label: 'Masuk',
-      done: attendance.checkedIn,
+      label: attendance.lateIn ? 'Terlambat' : 'Masuk 07:30',
+      done: attendance.checkedIn && !attendance.lateIn,
+      late: Boolean(attendance.lateIn),
       missed: attendance.missedIn,
-      open: gameClock.hourFloat >= 6 && gameClock.hourFloat < 11.5 && !attendance.checkedIn,
+      open: inCheckInWindow,
     },
     {
       key: 'out',
-      label: 'Pulang',
+      label: 'Pulang 16:00',
       done: attendance.checkedOut,
+      late: false,
       missed: attendance.missedOut,
-      open: gameClock.hourFloat >= 15 && gameClock.hourFloat < 20.5 && !attendance.checkedOut,
+      open: inCheckOutWindow,
     },
     {
       key: 'misi',
       label: 'Misi',
       done: attendance.dailyMissionDone,
+      late: false,
       missed: attendance.missedMission,
       open: !attendance.dailyMissionDone && !attendance.missedMission,
     },
@@ -368,11 +400,13 @@ export function HudOverlays({
                   className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[8px] sm:text-[10px] font-bold leading-none ${
                     item.done
                       ? 'bg-emerald-950/90 border-emerald-400/60 text-emerald-300'
-                      : item.missed
-                        ? 'bg-red-950/90 border-red-400/65 text-red-300'
-                        : item.open
-                          ? 'bg-amber-950/92 border-amber-400/75 text-amber-200 animate-pulse'
-                          : 'bg-slate-950/85 border-white/15 text-slate-400'
+                      : item.late
+                        ? 'bg-amber-950/92 border-amber-400/80 text-amber-200'
+                        : item.missed
+                          ? 'bg-red-950/90 border-red-400/65 text-red-300'
+                          : item.open
+                            ? 'bg-amber-950/92 border-amber-400/75 text-amber-200 animate-pulse'
+                            : 'bg-slate-950/85 border-white/15 text-slate-400'
                   }`}
                 >
                   {item.done ? (
@@ -386,6 +420,24 @@ export function HudOverlays({
                 </span>
               ))}
             </div>
+            {(inCheckInWindow || inCheckOutWindow) && (
+              <div
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[9px] sm:text-[10px] font-bold max-w-[230px] truncate ${
+                  inCheckInLate
+                    ? 'bg-red-950/92 border-red-400/75 text-red-200'
+                    : 'bg-amber-950/92 border-amber-400/70 text-amber-200'
+                }`}
+              >
+                <Clock className="w-2.5 h-2.5 shrink-0" />
+                <span className="truncate">
+                  {inCheckInWindow
+                    ? inCheckInLate
+                      ? 'Terlambat! Segera Absen [F] (<07:45)'
+                      : 'Waktunya Absen Pagi · 07:30 [F]'
+                    : 'Waktunya Absen Pulang · 16:00 [F]'}
+                </span>
+              </div>
+            )}
             {waypoint && playerPos && (
               <div className="flex items-center justify-between gap-1.5 px-2 py-0.5 rounded bg-cyan-950/92 border border-cyan-400/70 text-[9px] sm:text-[10px] font-bold text-cyan-200 max-w-[165px] sm:max-w-[215px]">
                 <span className="inline-flex items-center gap-1 truncate">
@@ -448,6 +500,11 @@ export function HudOverlays({
                     />
                   ))}
                 </span>
+                {policeEscapeSecLeft !== null && policeEscapeSecLeft !== undefined && (
+                  <span className="ml-1 px-2 py-0.5 rounded bg-emerald-600/80 text-white font-mono text-[10px]">
+                    Menghilang {policeEscapeSecLeft}d...
+                  </span>
+                )}
               </div>
             )}
             {worldEvent.kind !== 'normal' && (
@@ -538,8 +595,11 @@ export function HudOverlays({
                   <Zap className="w-2.5 h-2.5 text-yellow-400" />
                   {profile.energy}%
                 </span>
-                <span className="hidden sm:inline text-slate-600">·</span>
-                <span className="hidden sm:inline">Gaji {formatTimer(paydaySecondsLeft)}</span>
+                <span className="text-slate-600">·</span>
+                <span className="inline-flex items-center gap-0.5 text-amber-200/90" title="Gajian ASN otomatis setiap 3 hari kerja selesai">
+                  <Clock className="w-2.5 h-2.5 text-amber-400" />
+                  Hari Kerja: {workdaysCompleted}/3
+                </span>
                 <span className="text-slate-600">·</span>
                 <span className="inline-flex items-center gap-0.5">
                   <Users className="w-2.5 h-2.5 text-sky-400" />
@@ -607,6 +667,21 @@ export function HudOverlays({
               </button>
               <button
                 type="button"
+                onClick={onCycleGraphicsQuality}
+                title="Kualitas Grafis: Low / Medium / High"
+                className={`inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 sm:py-1.5 rounded-lg bg-slate-950/92 border text-[10px] font-mono shrink-0 ${
+                  graphicsQuality === 'low'
+                    ? 'text-emerald-300 border-emerald-400/40'
+                    : graphicsQuality === 'medium'
+                      ? 'text-amber-300 border-amber-400/40'
+                      : 'text-sky-300 border-sky-400/40'
+                }`}
+              >
+                <Gauge className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{QUALITY_LABELS[graphicsQuality]}</span>
+              </button>
+              <button
+                type="button"
                 onClick={onOpenLeaderboard}
                 title="Papan Skor (Tab)"
                 className="p-1 sm:p-1.5 rounded-lg bg-slate-950/92 text-amber-400 border border-white/20 shrink-0"
@@ -669,6 +744,11 @@ export function HudOverlays({
                     }`}
                   />
                 ))}
+                {policeEscapeSecLeft !== null && policeEscapeSecLeft !== undefined && (
+                  <span className="ml-0.5 px-1.5 py-0.5 rounded bg-emerald-600/90 text-white font-mono text-[9px]">
+                    {policeEscapeSecLeft}d
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -873,40 +953,37 @@ export function HudOverlays({
           </div>
         </div>
 
-        {/* Center interaction prompt (desktop) */}
-        {interactionHint && (
-          <button
-            type="button"
-            onClick={onInteractClick}
-            className={`pointer-events-auto hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-lg border text-xs font-bold shadow-xl transition-colors whitespace-nowrap shrink-0 ${
-              interactionHint.kind === 'crime_complete' || interactionHint.kind === 'vehicle_steal'
-                ? 'bg-red-950/95 hover:bg-red-600 text-red-100 border-red-400'
-                : interactionHint.kind === 'sidequest_complete' || interactionHint.kind === 'attendance'
-                  ? 'bg-emerald-950/95 hover:bg-emerald-500 hover:text-slate-950 text-emerald-100 border-emerald-400'
-                  : interactionHint.kind === 'housing' || interactionHint.kind === 'hide'
-                    ? 'bg-purple-950/95 hover:bg-purple-500 text-purple-100 border-purple-400'
-                    : interactionHint.kind === 'activity'
-                      ? 'bg-cyan-950/95 hover:bg-cyan-500 hover:text-slate-950 text-cyan-100 border-cyan-400'
+        {/* Center separated interaction prompts (desktop): [E] Masuk/Keluar, [F] Bicara/Beli/Absen, [R] Mencuri */}
+        {activeHints.length > 0 && (
+          <div className="pointer-events-auto hidden sm:flex flex-wrap items-center justify-center gap-2">
+            {activeHints.map((hint) => (
+              <button
+                key={`${hint.key}:${hint.kind}`}
+                type="button"
+                onClick={() => (onInteractAction ? onInteractAction(hint.key) : onInteractClick())}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs font-bold shadow-xl transition-colors whitespace-nowrap shrink-0 ${
+                  hint.key === 'R'
+                    ? 'bg-red-950/95 hover:bg-red-600 text-red-100 border-red-400'
+                    : hint.key === 'F'
+                      ? 'bg-emerald-950/95 hover:bg-emerald-500 hover:text-slate-950 text-emerald-100 border-emerald-400'
                       : 'bg-slate-950/95 hover:bg-amber-500 hover:text-slate-950 text-amber-200 border-amber-400/80'
-            }`}
-          >
-            <span
-              className={`px-1.5 py-0.5 rounded font-mono font-bold text-[11px] ${
-                interactionHint.kind === 'vehicle_steal'
-                  ? 'bg-red-500 text-white'
-                  : interactionHint.kind === 'housing' || interactionHint.kind === 'hide'
-                    ? 'bg-purple-400 text-slate-950'
-                    : interactionHint.kind === 'activity'
-                      ? 'bg-cyan-400 text-slate-950'
-                      : interactionHint.kind === 'attendance'
+                }`}
+              >
+                <span
+                  className={`px-1.5 py-0.5 rounded font-mono font-bold text-[11px] ${
+                    hint.key === 'R'
+                      ? 'bg-red-500 text-white'
+                      : hint.key === 'F'
                         ? 'bg-emerald-400 text-slate-950'
                         : 'bg-amber-500 text-slate-950'
-              }`}
-            >
-              E
-            </span>
-            <span>{interactionHint.label}</span>
-          </button>
+                  }`}
+                >
+                  {hint.key}
+                </span>
+                <span>{hint.label}</span>
+              </button>
+            ))}
+          </div>
         )}
 
         {/* Right: Speedometer + Mobile Game Action Pad */}
@@ -925,25 +1002,25 @@ export function HudOverlays({
 
           {/* MOBILE Right-Thumb Action Buttons (GAS / REM / LARI / E / H / C) */}
           <div className="flex sm:hidden flex-col items-end gap-1.5 pb-1 pr-0.5">
-            {interactionHint && (
+            {activeHints.map((hint) => (
               <button
+                key={`m:${hint.key}:${hint.kind}`}
                 type="button"
-                onClick={onInteractClick}
-                className={`px-3 py-2 rounded-xl font-extrabold text-[11px] shadow-xl max-w-[175px] truncate border ${
-                  interactionHint.kind === 'crime_complete' || interactionHint.kind === 'vehicle_steal'
+                onClick={() => (onInteractAction ? onInteractAction(hint.key) : onInteractClick())}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl font-extrabold text-[11px] shadow-xl max-w-[190px] truncate border ${
+                  hint.key === 'R'
                     ? 'bg-red-600 text-white border-red-300'
-                    : interactionHint.kind === 'sidequest_complete' || interactionHint.kind === 'attendance'
+                    : hint.key === 'F'
                       ? 'bg-emerald-500 text-slate-950 border-emerald-200'
-                      : interactionHint.kind === 'housing' || interactionHint.kind === 'hide'
-                        ? 'bg-purple-500 text-white border-purple-200'
-                        : interactionHint.kind === 'activity'
-                          ? 'bg-cyan-500 text-slate-950 border-cyan-200'
-                          : 'bg-amber-500 text-slate-950 border-amber-200'
+                      : 'bg-amber-500 text-slate-950 border-amber-200'
                 }`}
               >
-                {interactionHint.label}
+                <span className="px-1 py-0.5 rounded bg-black/25 font-mono text-[10px] leading-none">
+                  {hint.key}
+                </span>
+                <span className="truncate">{hint.label}</span>
               </button>
-            )}
+            ))}
             <div className="flex items-end gap-1.5">
               <div className="flex flex-col gap-1.5">
                 <button
@@ -1024,13 +1101,15 @@ export function HudOverlays({
           <div className="hidden md:flex items-center gap-2 text-[11px] text-slate-300 px-2.5 py-1 rounded bg-slate-950/85 border border-white/10">
             <span>WASD Gerak</span>
             <span aria-hidden="true">·</span>
-            <span>Shift Lari/Turbo</span>
+            <span>Shift Lari</span>
             <span aria-hidden="true">·</span>
-            <span>E Aksi</span>
+            <span className="text-amber-300">E Masuk</span>
+            <span aria-hidden="true">·</span>
+            <span className="text-emerald-300">F Interaksi/Absen</span>
+            <span aria-hidden="true">·</span>
+            <span className="text-red-300">R Curi</span>
             <span aria-hidden="true">·</span>
             <span>C Kamera</span>
-            <span aria-hidden="true">·</span>
-            <span>H Klakson</span>
           </div>
         </div>
       </div>

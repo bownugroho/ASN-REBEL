@@ -71,6 +71,7 @@ import {
   HIDING_SPOTS,
   INTERACTIVE_PLACES,
   LANDMARK_LABELS,
+  PARKING_LOTS,
   PARKS,
   PIER_RECT,
   RAILWAY_Y,
@@ -852,7 +853,7 @@ export function ShowroomModal({
 
 interface CareerModalProps {
   profile: CharacterProfile;
-  paydaySecondsLeft: number;
+  workdaysCompleted: number;
   salarySlips: SalarySlip[];
   onOpenHousing?: (housingId: string) => void;
   onClose: () => void;
@@ -860,7 +861,7 @@ interface CareerModalProps {
 
 export function CareerModal({
   profile,
-  paydaySecondsLeft,
+  workdaysCompleted,
   salarySlips,
   onOpenHousing,
   onClose,
@@ -913,10 +914,9 @@ export function CareerModal({
                 </div>
               </div>
               <div className="text-right font-mono tabular-nums">
-                <div className="text-[11px] text-slate-400">Gajian Berikutnya</div>
+                <div className="text-[11px] text-slate-400">Siklus Gajian (3 Hari)</div>
                 <div className="text-lg font-bold text-amber-400">
-                  {Math.floor(paydaySecondsLeft / 60)}:
-                  {String(paydaySecondsLeft % 60).padStart(2, '0')}
+                  Hari Kerja: {workdaysCompleted}/3
                 </div>
               </div>
             </div>
@@ -1088,6 +1088,7 @@ interface FullMapModalProps {
   profile: CharacterProfile;
   myClientId: string;
   playerPos: { x: number; y: number };
+  playerAngle?: number;
   onlinePlayers: NetPlayer[];
   activeMission: MissionDef | null;
   activeCrime: CrimeMissionDef | null;
@@ -1102,6 +1103,7 @@ export function FullMapModal({
   profile,
   myClientId,
   playerPos,
+  playerAngle = 0,
   onlinePlayers,
   activeMission,
   activeCrime,
@@ -1242,6 +1244,9 @@ export function FullMapModal({
               {BRIDGES.map((b) => (
                 <rect key={b.id} x={b.x} y={b.y} width={b.w} height={b.h} fill="#64748b" />
               ))}
+              {PARKING_LOTS.map((pk) => (
+                <rect key={pk.id} x={pk.x} y={pk.y} width={pk.w} height={pk.h} fill="#293548" />
+              ))}
               <circle cx={BUNDERAN_MANGGA.x} cy={BUNDERAN_MANGGA.y} r={BUNDERAN_MANGGA.outerR} fill="#334155" />
               <circle cx={BUNDERAN_MANGGA.x} cy={BUNDERAN_MANGGA.y} r={BUNDERAN_MANGGA.innerR} fill="#f59e0b" />
 
@@ -1255,30 +1260,42 @@ export function FullMapModal({
                     fill={
                       b.agencyId
                         ? AGENCY_MAP[b.agencyId].color
-                        : b.kind === 'sport_center'
-                          ? '#16a34a'
-                          : b.kind === 'minimarket'
-                            ? b.shopId === 'alfamart'
-                              ? '#ef4444'
-                              : b.shopId === 'indomaret'
-                                ? '#2563eb'
-                                : '#14b8a6'
-                            : b.housingId
-                              ? b.housingId === profile.housingId
-                                ? '#a855f7'
-                                : b.housingId === 'rumah_indramayu'
-                                  ? '#0ea5e9'
-                                  : '#8b5cf6'
-                              : b.shopId
-                                ? '#0ea5e9'
-                                : b.kind === 'station'
-                                  ? '#ea580c'
-                                  : b.kind === 'house'
-                                    ? '#475569'
-                                    : '#64748b'
+                        : b.kind === 'mpp'
+                          ? '#0284c7'
+                          : b.kind === 'bank'
+                            ? '#00529c'
+                            : b.kind === 'fish_market'
+                              ? '#06b6d4'
+                              : b.kind === 'mall'
+                                ? '#ec4899'
+                                : b.kind === 'swalayan'
+                                  ? '#38bdf8'
+                                  : b.kind === 'mosque'
+                                    ? '#10b981'
+                                    : b.kind === 'cafe' || b.kind === 'showroom'
+                                      ? '#f59e0b'
+                                      : b.kind === 'sport_center'
+                                        ? '#16a34a'
+                                        : b.kind === 'minimarket'
+                                          ? b.shopId === 'alfamart'
+                                            ? '#ef4444'
+                                            : b.shopId === 'indomaret'
+                                              ? '#2563eb'
+                                              : '#14b8a6'
+                                          : b.housingId
+                                            ? b.housingId === profile.housingId
+                                              ? '#a855f7'
+                                              : b.housingId === 'rumah_indramayu'
+                                                ? '#0ea5e9'
+                                                : '#8b5cf6'
+                                            : b.kind === 'station'
+                                              ? '#ea580c'
+                                              : b.kind === 'house'
+                                                ? '#475569'
+                                                : '#64748b'
                     }
-                    stroke="#0f172a"
-                    strokeWidth={8}
+                    stroke={b.kind === 'bank' ? '#f37021' : '#0f172a'}
+                    strokeWidth={b.kind === 'bank' ? 14 : 8}
                   />
                   {b.shortLabel && (
                     <text
@@ -1417,7 +1434,17 @@ export function FullMapModal({
                 </g>
               ))}
 
-              <circle cx={playerPos.x} cy={playerPos.y} r={48} fill="#ffffff" stroke="#f59e0b" strokeWidth={18} />
+              <g
+                transform={`translate(${playerPos.x}, ${playerPos.y}) rotate(${(playerAngle * 180) / Math.PI})`}
+              >
+                <polygon
+                  points="92,0 -58,-58 -26,0 -58,58"
+                  fill="#ffffff"
+                  stroke="#f59e0b"
+                  strokeWidth={14}
+                  strokeLinejoin="round"
+                />
+              </g>
             </svg>
           </div>
 
@@ -1484,6 +1511,10 @@ export function FullMapModal({
               <div className="pt-2 border-t border-white/10 space-y-1.5">
                 <div className="font-semibold text-slate-200">Tujuan Cepat GPS</div>
                 {[
+                  { label: 'Mall Pelayanan Publik', x: 1026, y: 236 },
+                  { label: 'Bank BRI Indramayu', x: 1126, y: 2409 },
+                  { label: 'KPU Indramayu', x: 1060, y: 2050 },
+                  { label: 'Pasar Ikan Karangsong', x: 3592, y: 1516 },
                   { label: 'Pantai Karangsong', x: 3640, y: 1180 },
                   { label: 'Dermaga Pancing', x: 3940, y: 1180 },
                   { label: 'Stasiun Jatibarang', x: 1600, y: 2900 },

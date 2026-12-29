@@ -10,10 +10,12 @@ import {
   SHOWROOM_VEHICLES,
   type ChatMessage,
   type ClientToServerMessage,
+  type MoneyRequestPayload,
   type NetPlayer,
   type NetVehicle,
   sanitizeDisplayName,
   type ServerToClientMessage,
+  type TradeSessionPayload,
   type WorldEventKind,
   type WorldEventState,
 } from './src/shared/types.ts';
@@ -33,6 +35,8 @@ const players = new Map<string, NetPlayer>();
 const sockets = new Map<string, WebSocket>();
 const lastChatAt = new Map<string, number>();
 const vehicles = new Map<string, NetVehicle>();
+const pendingMoneyRequests = new Map<string, MoneyRequestPayload>();
+const tradeSessions = new Map<string, TradeSessionPayload>();
 const chatHistory: ChatMessage[] = [];
 
 for (const v of INITIAL_VEHICLES) {
@@ -136,7 +140,11 @@ function pushChat(msg: ChatMessage): void {
 
 function send(ws: WebSocket, payload: ServerToClientMessage): void {
   if (ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify(payload));
+    try {
+      ws.send(JSON.stringify(payload));
+    } catch {
+      // Ignore broken socket write; close/error handler will clean up
+    }
   }
 }
 
@@ -144,7 +152,11 @@ function broadcast(payload: ServerToClientMessage, excludeClientId?: string): vo
   const data = JSON.stringify(payload);
   sockets.forEach((sock, cid) => {
     if (cid !== excludeClientId && sock.readyState === WebSocket.OPEN) {
-      sock.send(data);
+      try {
+        sock.send(data);
+      } catch {
+        // Ignore broken socket write; close/error handler will clean up
+      }
     }
   });
 }
@@ -217,6 +229,7 @@ async function bootstrap() {
 
       switch (msg.type) {
         case 'player:join': {
+          if (!msg.profile || typeof msg.profile !== 'object') return;
           const ag = AGENCY_MAP[msg.profile.agency];
           if (!ag) return;
 
@@ -229,6 +242,13 @@ async function bootstrap() {
             agency: msg.profile.agency,
             uniformStyle: msg.profile.uniformStyle,
             hijab: msg.profile.gender === 'female' ? Boolean(msg.profile.hijab) : false,
+            bodySize: msg.profile.bodySize,
+            skinTone: msg.profile.skinTone,
+            faceShape: msg.profile.faceShape,
+            hairStyle: msg.profile.hairStyle,
+            hairColor: msg.profile.hairColor,
+            shirtColor: msg.profile.shirtColor,
+            pantsColor: msg.profile.pantsColor,
             x: clamp(Number(msg.x) || ag.spawnX, 90, WORLD_WIDTH - 90),
             y: clamp(Number(msg.y) || ag.spawnY, 90, WORLD_HEIGHT - 90),
             angle: Number.isFinite(msg.angle) ? msg.angle : 0,
@@ -265,7 +285,7 @@ async function bootstrap() {
 
         case 'player:profileUpdate': {
           const player = players.get(clientId);
-          if (!player) return;
+          if (!player || !msg.profile || typeof msg.profile !== 'object') return;
           const ag = AGENCY_MAP[msg.profile.agency];
           if (!ag) return;
           player.name = sanitizeDisplayName(msg.profile.name) || player.name;
@@ -273,6 +293,13 @@ async function bootstrap() {
           player.agency = msg.profile.agency;
           player.uniformStyle = msg.profile.uniformStyle;
           player.hijab = player.gender === 'female' ? Boolean(msg.profile.hijab) : false;
+          player.bodySize = msg.profile.bodySize;
+          player.skinTone = msg.profile.skinTone;
+          player.faceShape = msg.profile.faceShape;
+          player.hairStyle = msg.profile.hairStyle;
+          player.hairColor = msg.profile.hairColor;
+          player.shirtColor = msg.profile.shirtColor;
+          player.pantsColor = msg.profile.pantsColor;
           broadcast({ type: 'player:updated', player });
           break;
         }
@@ -426,12 +453,219 @@ async function bootstrap() {
           });
           break;
         }
+
+        case 'money:request': {
+          const from = players.get(clientId);
+          const to = players.get(msg.targetClientId);
+          const toSock = sockets.get(msg.targetClientId);
+          if (!from || !to || !toSock || from.clientId === to.clientId) return;
+          const amount = Math.round(Number(msg.amount));
+          if (!Number.isFinite(amount) || amount < 1000 || amount > 5000000) return;
+          const req: MoneyRequestPayload = {
+            id: makeId('mreq'),
+            fromClientId: from.clientId,
+            fromName: from.name,
+            fromAgency: from.agency,
+            toClientId: to.clientId,
+            toName: to.name,
+            amount,
+            note: msg.note ? String(msg.note).slice(0, 80) : undefined,
+            createdAt: Date.now(),
+          };
+          pendingMoneyRequests.set(req.id, req);
+          send(toSock, { type: 'money:incoming', request: req });
+          break;
+        }
+
+        case 'money:respond': {
+          const req = pendingMoneyRequests.get(msg.requestId);
+          if (!req || req.toClientId !== clientId) return;
+          pendingMoneyRequests.delete(req.id);
+          const accepted = Boolean(msg.accepted);
+          const fromSock = sockets.get(req.fromClientId);
+          const toSock = sockets.get(req.toClientId);
+          const payload: ServerToClientMessage = {
+            type: 'money:resolved',
+            requestId: req.id,
+            accepted,
+            amount: req.amount,
+            fromClientId: req.fromClientId,
+            fromName: req.fromName,
+            toClientId: req.toClientId,
+            toName: req.toName,
+          };
+          if (fromSock) send(fromSock, payload);
+          if (toSock) send(toSock, payload);
+          break;
+        }
+
+        case 'trade:invite': {
+          const from = players.get(clientId);
+          const toSock = sockets.get(msg.targetClientId);
+          if (!from || !toSock || clientId === msg.targetClientId) return;
+          send(toSock, {
+            type: 'trade:invited',
+            fromClientId: from.clientId,
+            fromName: from.name,
+            fromAgency: from.agency,
+          });
+          break;
+        }
+
+        case 'trade:respondInvite': {
+          const me = players.get(clientId);
+          const other = players.get(msg.fromClientId);
+          const otherSock = sockets.get(msg.fromClientId);
+          if (!me || !other || !otherSock) return;
+          if (!msg.accepted) {
+            send(otherSock, {
+              type: 'trade:cancelled',
+              tradeId: '',
+              reason: `${me.name} menolak ajakan tukar barang.`,
+            });
+            return;
+          }
+          const session: TradeSessionPayload = {
+            id: makeId('trd'),
+            a: { clientId: other.clientId, name: other.name, agency: other.agency, items: [], confirmed: false },
+            b: { clientId: me.clientId, name: me.name, agency: me.agency, items: [], confirmed: false },
+            updatedAt: Date.now(),
+          };
+          tradeSessions.set(session.id, session);
+          send(otherSock, { type: 'trade:state', session });
+          send(ws, { type: 'trade:state', session });
+          break;
+        }
+
+        case 'trade:update': {
+          const session = tradeSessions.get(msg.tradeId);
+          if (!session) return;
+          const cleanItems = Array.isArray(msg.items)
+            ? msg.items.filter((x): x is string => typeof x === 'string').slice(0, 8)
+            : [];
+          if (session.a.clientId === clientId) {
+            session.a.items = cleanItems;
+            session.a.confirmed = false;
+            session.b.confirmed = false;
+          } else if (session.b.clientId === clientId) {
+            session.b.items = cleanItems;
+            session.a.confirmed = false;
+            session.b.confirmed = false;
+          } else {
+            return;
+          }
+          session.updatedAt = Date.now();
+          const sA = sockets.get(session.a.clientId);
+          const sB = sockets.get(session.b.clientId);
+          if (sA) send(sA, { type: 'trade:state', session });
+          if (sB) send(sB, { type: 'trade:state', session });
+          break;
+        }
+
+        case 'trade:confirm': {
+          const session = tradeSessions.get(msg.tradeId);
+          if (!session) return;
+          if (session.a.clientId === clientId) session.a.confirmed = Boolean(msg.confirmed);
+          else if (session.b.clientId === clientId) session.b.confirmed = Boolean(msg.confirmed);
+          else return;
+          session.updatedAt = Date.now();
+          const sA = sockets.get(session.a.clientId);
+          const sB = sockets.get(session.b.clientId);
+
+          if (session.a.confirmed && session.b.confirmed) {
+            // Atomic completion: delete session first to prevent double swap
+            tradeSessions.delete(session.id);
+            if (sA) {
+              send(sA, {
+                type: 'trade:complete',
+                tradeId: session.id,
+                givenItems: session.a.items,
+                receivedItems: session.b.items,
+                partnerName: session.b.name,
+              });
+            }
+            if (sB) {
+              send(sB, {
+                type: 'trade:complete',
+                tradeId: session.id,
+                givenItems: session.b.items,
+                receivedItems: session.a.items,
+                partnerName: session.a.name,
+              });
+            }
+          } else {
+            if (sA) send(sA, { type: 'trade:state', session });
+            if (sB) send(sB, { type: 'trade:state', session });
+          }
+          break;
+        }
+
+        case 'trade:cancel': {
+          const session = tradeSessions.get(msg.tradeId);
+          if (!session) return;
+          if (session.a.clientId !== clientId && session.b.clientId !== clientId) return;
+          tradeSessions.delete(session.id);
+          const canceller = players.get(clientId)?.name || 'Pemain';
+          const sA = sockets.get(session.a.clientId);
+          const sB = sockets.get(session.b.clientId);
+          const payload: ServerToClientMessage = {
+            type: 'trade:cancelled',
+            tradeId: session.id,
+            reason: `${canceller} membatalkan pertukaran.`,
+          };
+          if (sA) send(sA, payload);
+          if (sB) send(sB, payload);
+          break;
+        }
       }
     });
 
+    let cleaned = false;
+    const pingTimer = setInterval(() => {
+      if (!isAlive) {
+        clearInterval(pingTimer);
+        try {
+          ws.terminate();
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      isAlive = false;
+      if (ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.ping();
+        } catch {
+          // ignore
+        }
+      }
+    }, 30000);
+
     const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      clearInterval(pingTimer);
       const player = players.get(clientId);
       releaseVehiclesOwnedBy(clientId);
+      pendingMoneyRequests.forEach((req, rid) => {
+        if (req.fromClientId === clientId || req.toClientId === clientId) {
+          pendingMoneyRequests.delete(rid);
+        }
+      });
+      tradeSessions.forEach((session, tid) => {
+        if (session.a.clientId === clientId || session.b.clientId === clientId) {
+          tradeSessions.delete(tid);
+          const otherId = session.a.clientId === clientId ? session.b.clientId : session.a.clientId;
+          const otherSock = sockets.get(otherId);
+          if (otherSock) {
+            send(otherSock, {
+              type: 'trade:cancelled',
+              tradeId: tid,
+              reason: 'Pasangan tukar barang terputus.',
+            });
+          }
+        }
+      });
       players.delete(clientId);
       sockets.delete(clientId);
       lastChatAt.delete(clientId);
@@ -442,20 +676,6 @@ async function bootstrap() {
 
     ws.on('close', cleanup);
     ws.on('error', cleanup);
-
-    const pingTimer = setInterval(() => {
-      if (!isAlive) {
-        clearInterval(pingTimer);
-        ws.terminate();
-        return;
-      }
-      isAlive = false;
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.ping();
-      }
-    }, 30000);
-
-    ws.on('close', () => clearInterval(pingTimer));
   });
 
   const isProd = process.env.NODE_ENV === 'production';
