@@ -108,7 +108,11 @@ export const WORKDAYS_PER_PAYDAY = 3; // Gajian ASN otomatis tiap 3 hari kerja s
 export const PAYDAY_INTERVAL_SEC = 600; // Legacy reference (diganti siklus 3 hari kerja)
 export const DAY_LENGTH_SEC = 240; // 4 minutes = 1 hari penuh (Pagi -> Siang -> Sore -> Malam)
 export const ESELON_IV_MIN_LEVEL = 3; // Level 3 (Kasubag / Eselon IV) ke atas boleh bawa mobil dinas
-export const ABSEN_FINE_AMOUNT = 50000; // Denda tidak absen datang / pulang
+export const ABSEN_FINE_AMOUNT = 5000; // Denda lupa absen datang / pulang (Rp 5.000/sesi = Rp 10.000/hari)
+export const ABSEN_DAILY_PENALTY_TOTAL = 10000; // Total maksimal potongan lupa absen per hari
+export const ABSEN_LATE_FINE_AMOUNT = 5000; // Potongan terlambat absen pagi
+export const APEL_FINE_AMOUNT = 10000; // Potongan terlewat apel pagi
+export const DEFAULT_ARREST_FINE = 25000; // Denda default saat tertangkap polisi
 export const DAILY_MISSION_FINE_AMOUNT = 150000; // Denda lebih besar jika tidak jalankan misi harian
 
 export type OriginType = 'indramayu' | 'luar_kota';
@@ -757,8 +761,8 @@ export function resolveAppearance(
     profile.hairStyle && validHairStyles.includes(profile.hairStyle)
       ? profile.hairStyle
       : profile.gender === 'female'
-        ? 'panjang'
-        : 'rapi';
+        ? 'kuncir'
+        : 'belah_tengah';
 
   return {
     gender: profile.gender === 'female' ? 'female' : 'male',
@@ -766,14 +770,14 @@ export function resolveAppearance(
     uniformStyle: profile.uniformStyle,
     hijab: profile.gender === 'female' ? Boolean(profile.hijab) : false,
     bodySize,
-    skinTone: isValidHexColor(profile.skinTone) ? profile.skinTone : '#dca37c',
+    skinTone: isValidHexColor(profile.skinTone) ? profile.skinTone : '#e6b89c',
     faceShape,
     hairStyle,
     hairColor: isValidHexColor(profile.hairColor)
       ? profile.hairColor
       : profile.gender === 'female'
-        ? '#4a3122'
-        : '#1e242b',
+        ? '#3f2a1d'
+        : '#1a1d24',
     shirtColor: wearingMall ? uniform.shirt : agencyUniform.shirt,
     pantsColor: wearingMall ? uniform.pants : agencyUniform.pants,
   };
@@ -1371,7 +1375,7 @@ export const CRIME_MISSIONS: CrimeMissionDef[] = [
     rewardRebel: 220,
     energyCost: 22,
     wantedLevel: 1,
-    fineAmount: 120000,
+    fineAmount: 15000,
     jailSeconds: 10,
   },
   {
@@ -1386,7 +1390,7 @@ export const CRIME_MISSIONS: CrimeMissionDef[] = [
     rewardRebel: 290,
     energyCost: 25,
     wantedLevel: 2,
-    fineAmount: 185000,
+    fineAmount: 25000,
     jailSeconds: 14,
   },
   {
@@ -1401,7 +1405,7 @@ export const CRIME_MISSIONS: CrimeMissionDef[] = [
     rewardRebel: 250,
     energyCost: 22,
     wantedLevel: 2,
-    fineAmount: 160000,
+    fineAmount: 20000,
     jailSeconds: 12,
   },
   {
@@ -1416,7 +1420,7 @@ export const CRIME_MISSIONS: CrimeMissionDef[] = [
     rewardRebel: 340,
     energyCost: 28,
     wantedLevel: 3,
-    fineAmount: 240000,
+    fineAmount: 35000,
     jailSeconds: 18,
   },
   {
@@ -1431,7 +1435,7 @@ export const CRIME_MISSIONS: CrimeMissionDef[] = [
     rewardRebel: 360,
     energyCost: 26,
     wantedLevel: 3,
-    fineAmount: 260000,
+    fineAmount: 40000,
     jailSeconds: 20,
   },
   {
@@ -1446,7 +1450,7 @@ export const CRIME_MISSIONS: CrimeMissionDef[] = [
     rewardRebel: 420,
     energyCost: 30,
     wantedLevel: 4,
-    fineAmount: 310000,
+    fineAmount: 50000,
     jailSeconds: 24,
   },
 ];
@@ -1471,12 +1475,17 @@ export const FISH_CATCHES: FishCatchDef[] = [
   { id: 'fish_rajungan', name: 'Rajungan Super Pesisir', rarity: 'langka', price: 145000, xp: 120, weightLabel: '1.6 kg', weightChance: 7 },
 ];
 
+export type SportGameType = 'jogging' | 'pushup' | 'rally';
+
 export interface SportActivityDef {
   id: string;
+  gameType: SportGameType;
   name: string;
   subtitle: string;
+  miniGameLabel: string;
   durationSec: number;
   energyGain: number;
+  healthBoost: number;
   xpReward: number;
   cashBonus: number;
 }
@@ -1484,30 +1493,39 @@ export interface SportActivityDef {
 export const SPORT_ACTIVITIES: SportActivityDef[] = [
   {
     id: 'sport_jogging',
-    name: 'Jogging Santai',
-    subtitle: 'Lari 3 putaran lintasan untuk menyegarkan tubuh dan pikiran.',
-    durationSec: 3,
-    energyGain: 32,
+    gameType: 'jogging',
+    name: 'Jogging / Lari Pagi',
+    subtitle: 'Tekan Spasi atau tombol saat penanda tepat di zona hijau untuk menjaga ritme lari.',
+    miniGameLabel: 'Mini-Game Ritme',
+    durationSec: 12,
+    energyGain: 35,
+    healthBoost: 15,
     xpReward: 45,
-    cashBonus: 15000,
+    cashBonus: 18000,
   },
   {
-    id: 'sport_senam',
-    name: 'Senam Sehat ASN',
-    subtitle: 'Senam pagi bersama warga meningkatkan kebugaran & tunjangan sehat.',
-    durationSec: 4,
+    id: 'sport_pushup',
+    gameType: 'pushup',
+    name: 'Push-Up / Fitness',
+    subtitle: 'Tap cepat atau tahan-lepas untuk mengisi bar kekuatan dalam hitungan 12 detik.',
+    miniGameLabel: 'Meter Kekuatan',
+    durationSec: 12,
     energyGain: 45,
+    healthBoost: 22,
     xpReward: 65,
-    cashBonus: 30000,
+    cashBonus: 28000,
   },
   {
-    id: 'sport_futsal',
-    name: 'Latihan Futsal / Sepak Bola',
-    subtitle: 'Main tanding santai di lapangan hijau bersama komunitas Indramayu.',
-    durationSec: 5,
+    id: 'sport_rally',
+    gameType: 'rally',
+    name: 'Badminton / Sepak Bola',
+    subtitle: 'Klik atau ketuk kok & bola yang memantul sebelum jatuh ke lapangan untuk cetak skor.',
+    miniGameLabel: 'Refleks 2D',
+    durationSec: 15,
     energyGain: 55,
-    xpReward: 95,
-    cashBonus: 50000,
+    healthBoost: 28,
+    xpReward: 85,
+    cashBonus: 40000,
   },
 ];
 
@@ -1818,6 +1836,902 @@ export type ServerToClientMessage =
       receivedItems: string[];
       partnerName: string;
     };
+
+// =========================================================================
+// AGENCY-SPECIFIC JOB ROLES & DYNAMIC MISSIONS
+// =========================================================================
+
+export interface AgencyRoleDef {
+  id: string;
+  agency: AgencyId;
+  title: string;
+  shortTitle: string;
+  division: string;
+  description: string;
+  color: string;
+  missionTemplates: Array<{
+    title: string;
+    summary: string;
+    targetName: string;
+    targetX: number;
+    targetY: number;
+    rewardCash: number;
+    rewardXp: number;
+    rewardRebel: number;
+    energyCost: number;
+    kind: MissionDef['kind'];
+  }>;
+}
+
+export const AGENCY_ROLES: AgencyRoleDef[] = [
+  // === KPU KABUPATEN INDRAMAYU ===
+  {
+    id: 'kpu_parmas',
+    agency: 'kpu',
+    title: 'Staf Parmas',
+    shortTitle: 'Parmas',
+    division: 'Partisipasi Masyarakat & SDM',
+    description: 'Menyelenggarakan sosialisasi pemilu, bimtek, rapat koordinasi, dan survei desa.',
+    color: '#dc2626',
+    missionTemplates: [
+      {
+        title: 'Sosialisasi Pemilih Pemula SMAN 1',
+        summary: 'Berikan edukasi dan simulasi pencoblosan bagi pelajar di SMAN 1 Indramayu.',
+        targetName: 'SMAN 1 Indramayu',
+        targetX: 1510,
+        targetY: 2195,
+        rewardCash: 195000,
+        rewardXp: 230,
+        rewardRebel: 105,
+        energyCost: 14,
+        kind: 'sosialisasi',
+      },
+      {
+        title: 'Bimtek KPPS di Islamic Centre',
+        summary: 'Pimpin bimbingan teknis tata cara pemungutan suara di aula Islamic Centre.',
+        targetName: 'Islamic Centre',
+        targetX: 2060,
+        targetY: 2195,
+        rewardCash: 225000,
+        rewardXp: 265,
+        rewardRebel: 115,
+        energyCost: 18,
+        kind: 'sosialisasi',
+      },
+      {
+        title: 'Rapat Koordinasi Alun-Alun & Pemda',
+        summary: 'Hadiri rapat sinergi partisipasi pemilih bersama Forkopimda di Pendopo.',
+        targetName: 'Pemda Indramayu',
+        targetX: 1470,
+        targetY: 1125,
+        rewardCash: 185000,
+        rewardXp: 215,
+        rewardRebel: 95,
+        energyCost: 14,
+        kind: 'escort',
+      },
+      {
+        title: 'Survey Desa Pesisir Karangsong',
+        summary: 'Turun langsung mendata kesiapan TPS dan aspirasi warga pesisir Karangsong.',
+        targetName: 'Pantai Karangsong',
+        targetX: 3550,
+        targetY: 1390,
+        rewardCash: 245000,
+        rewardXp: 290,
+        rewardRebel: 130,
+        energyCost: 20,
+        kind: 'survey',
+      },
+    ],
+  },
+  {
+    id: 'kpu_logistik',
+    agency: 'kpu',
+    title: 'Staf Logistik',
+    shortTitle: 'Logistik',
+    division: 'Keuangan, Umum & Logistik',
+    description: 'Mengantar kotak suara/perlengkapan pemilu dan mengaudit aset BMN negara.',
+    color: '#b91c1c',
+    missionTemplates: [
+      {
+        title: 'Antar Kotak Suara ke Islamic Centre',
+        summary: 'Distribusikan kotak suara tersegel dan bilik pemungutan menuju titik transit.',
+        targetName: 'Islamic Centre',
+        targetX: 2060,
+        targetY: 2195,
+        rewardCash: 235000,
+        rewardXp: 275,
+        rewardRebel: 120,
+        energyCost: 18,
+        kind: 'delivery',
+      },
+      {
+        title: 'Audit Aset BMN Gudang Toserba',
+        summary: 'Periksa label inventaris dan kelayakan penyimpanan logistik dekat Toserba Surya.',
+        targetName: 'Toserba Surya',
+        targetX: 1120,
+        targetY: 1625,
+        rewardCash: 205000,
+        rewardXp: 240,
+        rewardRebel: 105,
+        energyCost: 16,
+        kind: 'patrol',
+      },
+      {
+        title: 'Kirim Segel & Tinta ke Stasiun Jatibarang',
+        summary: 'Ambil dan cek kiriman kargo logistik pemilu yang tiba di Stasiun Jatibarang.',
+        targetName: 'Stasiun Jatibarang',
+        targetX: 1610,
+        targetY: 2900,
+        rewardCash: 265000,
+        rewardXp: 310,
+        rewardRebel: 135,
+        energyCost: 22,
+        kind: 'delivery',
+      },
+    ],
+  },
+  {
+    id: 'kpu_rendatin',
+    agency: 'kpu',
+    title: 'Staf Rendatin',
+    shortTitle: 'Rendatin',
+    division: 'Perencanaan, Data & Informasi',
+    description: 'Menyusun laporan data pemilih, input komputer kantor, dan verifikasi dokumen.',
+    color: '#991b1b',
+    missionTemplates: [
+      {
+        title: 'Input Rekap DPT di Komputer KPU',
+        summary: 'Masuk ke kantor KPU [E] dan selesaikan input laporan pemutakhiran data pemilih.',
+        targetName: 'Kantor KPU',
+        targetX: 1060,
+        targetY: 2050,
+        rewardCash: 190000,
+        rewardXp: 225,
+        rewardRebel: 90,
+        energyCost: 12,
+        kind: 'survey',
+      },
+      {
+        title: 'Verifikasi Dokumen Pemilih ke BPN',
+        summary: 'Cocokkan peta wilayah dan batas RT/RW bersama tim pemetaan ATR/BPN.',
+        targetName: 'Kantor ATR/BPN',
+        targetX: 1515,
+        targetY: 1845,
+        rewardCash: 215000,
+        rewardXp: 250,
+        rewardRebel: 105,
+        energyCost: 16,
+        kind: 'survey',
+      },
+      {
+        title: 'Sinkronisasi Laporan ke MPP',
+        summary: 'Serahkan arsip rekapitulasi kependudukan ke loket data Mall Pelayanan Publik.',
+        targetName: 'Mall Pelayanan Publik',
+        targetX: 1026,
+        targetY: 236,
+        rewardCash: 240000,
+        rewardXp: 280,
+        rewardRebel: 115,
+        energyCost: 18,
+        kind: 'delivery',
+      },
+    ],
+  },
+
+  // === PEMERINTAH DAERAH ===
+  {
+    id: 'pemda_protokol',
+    agency: 'pemda',
+    title: 'Staf Protokol & Disposisi',
+    shortTitle: 'Protokol',
+    division: 'Sekretariat Daerah',
+    description: 'Mengatur agenda pimpinan, disposisi surat, dan koordinasi antar instansi.',
+    color: '#d97706',
+    missionTemplates: [
+      {
+        title: 'Disposisi Bupati ke Bunderan Mangga',
+        summary: 'Antar map disposisi prioritas pengamanan sebelum rapat paripurna.',
+        targetName: 'Bunderan Mangga',
+        targetX: 822,
+        targetY: 1850,
+        rewardCash: 180000,
+        rewardXp: 205,
+        rewardRebel: 90,
+        energyCost: 14,
+        kind: 'delivery',
+      },
+      {
+        title: 'Koordinasi Layanan MPP',
+        summary: 'Cek kesiapan antrian dan loket perizinan di Mall Pelayanan Publik.',
+        targetName: 'Mall Pelayanan Publik',
+        targetX: 1026,
+        targetY: 236,
+        rewardCash: 220000,
+        rewardXp: 255,
+        rewardRebel: 110,
+        energyCost: 16,
+        kind: 'escort',
+      },
+    ],
+  },
+  {
+    id: 'pemda_admin_izin',
+    agency: 'pemda',
+    title: 'Admin Perizinan MPP',
+    shortTitle: 'Perizinan',
+    division: 'DPMPTSP · Layanan 1 Pintu',
+    description: 'Memverifikasi izin usaha warga, IMB, dan melayani antrian di MPP.',
+    color: '#b45309',
+    missionTemplates: [
+      {
+        title: 'Verifikasi Berkas Izin di MPP',
+        summary: 'Masuk ke gedung MPP [E] untuk meninjau berkas izin usaha warga.',
+        targetName: 'Mall Pelayanan Publik',
+        targetX: 1026,
+        targetY: 236,
+        rewardCash: 205000,
+        rewardXp: 240,
+        rewardRebel: 95,
+        energyCost: 14,
+        kind: 'survey',
+      },
+      {
+        title: 'Inspeksi Banjir Taman Cimanuk',
+        summary: 'Pantau tanggul Sungai Cimanuk dan laporkan kondisi drainase kota.',
+        targetName: 'Taman Cimanuk',
+        targetX: 2292,
+        targetY: 1020,
+        rewardCash: 210000,
+        rewardXp: 245,
+        rewardRebel: 105,
+        energyCost: 16,
+        kind: 'survey',
+      },
+    ],
+  },
+  {
+    id: 'pemda_teller_mitra',
+    agency: 'pemda',
+    title: 'Teller / CS Mitra BRI',
+    shortTitle: 'Teller/CS',
+    division: 'Keuangan & Perbankan Daerah',
+    description: 'Melayani transaksi warga, validasi setoran retribusi, dan rekonsiliasi kas di Bank BRI.',
+    color: '#0369a1',
+    missionTemplates: [
+      {
+        title: 'Layanan Nasabah di Bank BRI',
+        summary: 'Datangi Bank BRI [E] dan bantu validasi antrian setoran warga.',
+        targetName: 'Bank BRI Indramayu',
+        targetX: 1126,
+        targetY: 2409,
+        rewardCash: 200000,
+        rewardXp: 235,
+        rewardRebel: 90,
+        energyCost: 14,
+        kind: 'delivery',
+      },
+      {
+        title: 'Setoran Retribusi Pasar Baru',
+        summary: 'Rekonsiliasi bukti setor harian pedagang di sekitar Pasar Baru.',
+        targetName: 'Pasar Baru',
+        targetX: 602,
+        targetY: 1470,
+        rewardCash: 195000,
+        rewardXp: 220,
+        rewardRebel: 100,
+        energyCost: 15,
+        kind: 'patrol',
+      },
+    ],
+  },
+
+  // === KEJAKSAAN NEGERI ===
+  {
+    id: 'kejari_jaksa',
+    agency: 'kejaksaan',
+    title: 'Jaksa Penuntut Umum',
+    shortTitle: 'JPU',
+    division: 'Tindak Pidana Umum',
+    description: 'Mengawal berkas P-21, koordinasi sidang di Pengadilan Negeri, dan penyuluhan hukum.',
+    color: '#15803d',
+    missionTemplates: [
+      {
+        title: 'Pengawalan Berkas P-21 ke PN',
+        summary: 'Kirim bundel berkas tuntutan langsung ke panitera Pengadilan Negeri.',
+        targetName: 'Pengadilan Negeri',
+        targetX: 1930,
+        targetY: 1470,
+        rewardCash: 215000,
+        rewardXp: 250,
+        rewardRebel: 110,
+        energyCost: 16,
+        kind: 'escort',
+      },
+      {
+        title: 'Jaksa Masuk Sekolah SMAN 1',
+        summary: 'Berikan penyuluhan kesadaran hukum bagi siswa di SMAN 1 Indramayu.',
+        targetName: 'SMAN 1 Indramayu',
+        targetX: 1510,
+        targetY: 2195,
+        rewardCash: 195000,
+        rewardXp: 225,
+        rewardRebel: 95,
+        energyCost: 14,
+        kind: 'sosialisasi',
+      },
+    ],
+  },
+  {
+    id: 'kejari_intel',
+    agency: 'kejaksaan',
+    title: 'Staf Intelijen',
+    shortTitle: 'Intel',
+    division: 'Intelijen & Pengawasan',
+    description: 'Memantau stabilitas harga pangan pasar dan mengawasi titik rawan kota.',
+    color: '#166534',
+    missionTemplates: [
+      {
+        title: 'Pemantauan Harga Pasar Baru',
+        summary: 'Inspeksi distribusi bahan pokok dan laporkan potensi penimbunan.',
+        targetName: 'Pasar Baru',
+        targetX: 602,
+        targetY: 1470,
+        rewardCash: 205000,
+        rewardXp: 235,
+        rewardRebel: 115,
+        energyCost: 16,
+        kind: 'patrol',
+      },
+      {
+        title: 'Pengawasan Dermaga Karangsong',
+        summary: 'Cek aktivitas distribusi tangkapan laut di Pasar Ikan Karangsong.',
+        targetName: 'Pasar Ikan Karangsong',
+        targetX: 3592,
+        targetY: 1516,
+        rewardCash: 235000,
+        rewardXp: 270,
+        rewardRebel: 125,
+        energyCost: 18,
+        kind: 'patrol',
+      },
+    ],
+  },
+
+  // === PENGADILAN NEGERI ===
+  {
+    id: 'pn_panitera',
+    agency: 'pengadilan',
+    title: 'Panitera Muda',
+    shortTitle: 'Panitera',
+    division: 'Kepaniteraan Perdata & Pidana',
+    description: 'Mengelola relaas panggilan sidang, arsip perkara, dan jadwal persidangan.',
+    color: '#991b1b',
+    missionTemplates: [
+      {
+        title: 'Antar Relaas ke Kantor Pemda',
+        summary: 'Sampaikan surat panggilan resmi ke bagian hukum Pemda Indramayu.',
+        targetName: 'Pemda Indramayu',
+        targetX: 1470,
+        targetY: 1125,
+        rewardCash: 185000,
+        rewardXp: 215,
+        rewardRebel: 90,
+        energyCost: 14,
+        kind: 'delivery',
+      },
+      {
+        title: 'Koordinasi Saksi di Swalayan Yogya',
+        summary: 'Konfirmasi kehadiran saksi perdata di titik temu Swalayan Yogya.',
+        targetName: 'Swalayan Yogya',
+        targetX: 600,
+        targetY: 1128,
+        rewardCash: 180000,
+        rewardXp: 210,
+        rewardRebel: 95,
+        energyCost: 14,
+        kind: 'escort',
+      },
+    ],
+  },
+  {
+    id: 'pn_jurusita',
+    agency: 'pengadilan',
+    title: 'Jurusita Pengganti',
+    shortTitle: 'Jurusita',
+    division: 'Eksekusi & Pemanggilan',
+    description: 'Melakukan pemeriksaan lapangan sengketa lahan dan menyampaikan berita acara.',
+    color: '#7f1d1d',
+    missionTemplates: [
+      {
+        title: 'Pemeriksaan Batas Lahan BPN',
+        summary: 'Verifikasi peta bidang sengketa bersama petugas ukur ATR/BPN.',
+        targetName: 'Kantor ATR/BPN',
+        targetX: 1515,
+        targetY: 1845,
+        rewardCash: 225000,
+        rewardXp: 260,
+        rewardRebel: 115,
+        energyCost: 18,
+        kind: 'survey',
+      },
+      {
+        title: 'Pencatatan Alamat di Stasiun Jatibarang',
+        summary: 'Validasi domisili surat tercatat di kawasan Stasiun Jatibarang.',
+        targetName: 'Stasiun Jatibarang',
+        targetX: 1610,
+        targetY: 2900,
+        rewardCash: 240000,
+        rewardXp: 275,
+        rewardRebel: 120,
+        energyCost: 20,
+        kind: 'survey',
+      },
+    ],
+  },
+
+  // === ATR / BPN ===
+  {
+    id: 'bpn_surveyor',
+    agency: 'bpn',
+    title: 'Petugas Ukur & Pemetaan',
+    shortTitle: 'Surveyor',
+    division: 'Survei & Pemetaan Tanah',
+    description: 'Mengukur patok bidang tanah dan memvalidasi batas sertifikat warga.',
+    color: '#0369a1',
+    missionTemplates: [
+      {
+        title: 'Ukur Patok Cimanuk Timur',
+        summary: 'Ukur batas tanah warga di dekat Jembatan Cimanuk Timur.',
+        targetName: 'Jembatan Timur',
+        targetX: 2680,
+        targetY: 1210,
+        rewardCash: 230000,
+        rewardXp: 270,
+        rewardRebel: 120,
+        energyCost: 20,
+        kind: 'survey',
+      },
+      {
+        title: 'Pemetaan Lahan Showroom',
+        summary: 'Validasi sertifikat komersial di jalur Showroom Jl. Soekarno Hatta.',
+        targetName: 'Showroom Otomotif',
+        targetX: 610,
+        targetY: 2210,
+        rewardCash: 210000,
+        rewardXp: 240,
+        rewardRebel: 105,
+        energyCost: 16,
+        kind: 'survey',
+      },
+    ],
+  },
+  {
+    id: 'bpn_ptsl',
+    agency: 'bpn',
+    title: 'Admin Sertifikat PTSL',
+    shortTitle: 'Admin PTSL',
+    division: 'Penetapan Hak & Pendaftaran',
+    description: 'Membagikan sertifikat elektronik PTSL dan verifikasi dokumen hak tanah.',
+    color: '#0284c7',
+    missionTemplates: [
+      {
+        title: 'Pembagian Sertifikat di Alun-Alun',
+        summary: 'Serahkan bundel sertifikat tanah langsung ke warga Indramayu.',
+        targetName: 'Alun-Alun Puspa Wangi',
+        targetX: 1470,
+        targetY: 1365,
+        rewardCash: 190000,
+        rewardXp: 220,
+        rewardRebel: 95,
+        energyCost: 14,
+        kind: 'delivery',
+      },
+      {
+        title: 'Cek Izin Kavling di MPP',
+        summary: 'Sinkronkan data kavling perumahan bersama loket Admin Perizinan MPP.',
+        targetName: 'Mall Pelayanan Publik',
+        targetX: 1026,
+        targetY: 236,
+        rewardCash: 215000,
+        rewardXp: 245,
+        rewardRebel: 105,
+        energyCost: 16,
+        kind: 'delivery',
+      },
+    ],
+  },
+
+  // === KEMENAG ===
+  {
+    id: 'kemenag_haji',
+    agency: 'kemenag',
+    title: 'Staf Layanan Haji & Umrah',
+    shortTitle: 'Haji/Umrah',
+    division: 'Penyelenggaraan Haji & Umrah',
+    description: 'Membantu manasik jemaah dan koordinasi jadwal kegiatan Masjid Agung.',
+    color: '#047857',
+    missionTemplates: [
+      {
+        title: 'Panduan Manasik Islamic Centre',
+        summary: 'Kirim paket manasik jemaah menuju gerbang Islamic Centre.',
+        targetName: 'Islamic Centre',
+        targetX: 2060,
+        targetY: 2195,
+        rewardCash: 180000,
+        rewardXp: 210,
+        rewardRebel: 85,
+        energyCost: 14,
+        kind: 'delivery',
+      },
+      {
+        title: 'Verifikasi Jadwal Masjid Agung',
+        summary: 'Antarkan edaran kegiatan ibadah ke pengurus Masjid Agung.',
+        targetName: 'Masjid Agung',
+        targetX: 1030,
+        targetY: 1470,
+        rewardCash: 170000,
+        rewardXp: 200,
+        rewardRebel: 85,
+        energyCost: 13,
+        kind: 'escort',
+      },
+    ],
+  },
+  {
+    id: 'kemenag_halal',
+    agency: 'kemenag',
+    title: 'Pendamping Sertifikasi Halal',
+    shortTitle: 'Halal',
+    division: 'Bimbingan Masyarakat',
+    description: 'Mendampingi UMKM kuliner mendapatkan sertifikat halal resmi.',
+    color: '#059669',
+    missionTemplates: [
+      {
+        title: 'Sertifikasi Halal Cafe Cimanuk',
+        summary: 'Serahkan berkas verifikasi halal untuk pelaku UMKM Cafe Kopi Cimanuk.',
+        targetName: 'Cafe Kopi Cimanuk',
+        targetX: 2260,
+        targetY: 1350,
+        rewardCash: 195000,
+        rewardXp: 230,
+        rewardRebel: 100,
+        energyCost: 15,
+        kind: 'survey',
+      },
+      {
+        title: 'Sosialisasi Halal Pasar Baru',
+        summary: 'Kunjungi pedagang kuliner Pasar Baru untuk pendataan sertifikasi.',
+        targetName: 'Pasar Baru',
+        targetX: 602,
+        targetY: 1470,
+        rewardCash: 185000,
+        rewardXp: 215,
+        rewardRebel: 95,
+        energyCost: 14,
+        kind: 'sosialisasi',
+      },
+    ],
+  },
+
+  // === GURU / PENDIDIK ===
+  {
+    id: 'guru_wali',
+    agency: 'guru',
+    title: 'Wali Kelas & Kurikulum',
+    shortTitle: 'Kurikulum',
+    division: 'Pendidikan Menengah',
+    description: 'Menyusun modul ajar, mengambil bahan ujian, dan membina literasi siswa.',
+    color: '#4f46e5',
+    missionTemplates: [
+      {
+        title: 'Ambil Modul Ujian di Alun-Alun',
+        summary: 'Jemput paket cetak soal dari koordinator MGMP di Alun-Alun.',
+        targetName: 'Alun-Alun Puspa Wangi',
+        targetX: 1470,
+        targetY: 1365,
+        rewardCash: 175000,
+        rewardXp: 220,
+        rewardRebel: 90,
+        energyCost: 14,
+        kind: 'delivery',
+      },
+      {
+        title: 'Belanja Alat Peraga Toserba Surya',
+        summary: 'Siapkan spidol, kertas, dan alat peraga kelas dari Toserba Surya.',
+        targetName: 'Toserba Surya',
+        targetX: 1120,
+        targetY: 1625,
+        rewardCash: 165000,
+        rewardXp: 200,
+        rewardRebel: 85,
+        energyCost: 12,
+        kind: 'sosialisasi',
+      },
+    ],
+  },
+  {
+    id: 'guru_osis',
+    agency: 'guru',
+    title: 'Pembina OSIS & Kesiswaan',
+    shortTitle: 'Pembina OSIS',
+    division: 'Kesiswaan & Ekstrakurikuler',
+    description: 'Mendampingi kunjungan edukasi pelajar ke KPU dan pembinaan olahraga di GOR.',
+    color: '#4338ca',
+    missionTemplates: [
+      {
+        title: 'Kunjungan Literasi OSIS ke KPU',
+        summary: 'Dampingi perwakilan OSIS mempelajari demokrasi lokal di kantor KPU.',
+        targetName: 'KPU Indramayu',
+        targetX: 1060,
+        targetY: 2050,
+        rewardCash: 195000,
+        rewardXp: 245,
+        rewardRebel: 105,
+        energyCost: 15,
+        kind: 'escort',
+      },
+      {
+        title: 'Latihan Atletik di Sport Center GOR',
+        summary: 'Koordinasi jadwal ekskul olahraga siswa bersama pengurus GOR.',
+        targetName: 'Sport Center GOR',
+        targetX: 1468,
+        targetY: 268,
+        rewardCash: 185000,
+        rewardXp: 230,
+        rewardRebel: 100,
+        energyCost: 14,
+        kind: 'sosialisasi',
+      },
+    ],
+  },
+];
+
+export function getRolesForAgency(agency: AgencyId): AgencyRoleDef[] {
+  return AGENCY_ROLES.filter((r) => r.agency === agency);
+}
+
+export function getRoleById(roleId: string | null | undefined, agency: AgencyId): AgencyRoleDef {
+  const exact = roleId ? AGENCY_ROLES.find((r) => r.id === roleId) : undefined;
+  if (exact && exact.agency === agency) return exact;
+  return getRolesForAgency(agency)[0] || AGENCY_ROLES[0];
+}
+
+export function buildRoleMissions(agency: AgencyId, roleId?: string | null): MissionDef[] {
+  const role = getRoleById(roleId, agency);
+  return role.missionTemplates.map((t, idx) => ({
+    id: `${role.id}_m${idx + 1}`,
+    agency,
+    title: t.title,
+    summary: t.summary,
+    targetName: t.targetName,
+    targetX: t.targetX,
+    targetY: t.targetY,
+    rewardCash: t.rewardCash,
+    rewardXp: t.rewardXp,
+    rewardRebel: t.rewardRebel,
+    energyCost: t.energyCost,
+    kind: t.kind,
+  }));
+}
+
+// =========================================================================
+// REAL ESTATE: TANAH KAVLING & RUMAH JADI (BUYABLE BY PLAYER & NPCs)
+// =========================================================================
+
+export interface PropertyDef {
+  id: string;
+  kind: 'land' | 'house';
+  name: string;
+  district: string;
+  price: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  roofColor: string;
+  wallColor: string;
+  description: string;
+  energyRestore: number;
+}
+
+export interface OwnedPropertyRecord {
+  ownerName: string;
+  isPlayer: boolean;
+  boughtAt: number;
+}
+
+export const PROPERTY_LISTINGS: PropertyDef[] = [
+  {
+    id: 'prop_land_1',
+    kind: 'land',
+    name: 'Tanah Kavling Pantura',
+    district: 'Pantura Barat',
+    price: 260000,
+    x: 186,
+    y: 2630,
+    w: 128,
+    h: 98,
+    roofColor: '#78716c',
+    wallColor: '#a8a29e',
+    description: 'Lahan kavling strategis siap bangun dekat koridor barat Indramayu.',
+    energyRestore: 55,
+  },
+  {
+    id: 'prop_land_2',
+    kind: 'land',
+    name: 'Tanah Kavling Timur',
+    district: 'Bantaran Timur',
+    price: 310000,
+    x: 3110,
+    y: 1848,
+    w: 150,
+    h: 104,
+    roofColor: '#78716c',
+    wallColor: '#a8a29e',
+    description: 'Tanah kosong luas dekat jalur wisata pesisir Karangsong & tambak.',
+    energyRestore: 60,
+  },
+  {
+    id: 'prop_land_3',
+    kind: 'land',
+    name: 'Tanah Kavling Jatibarang',
+    district: 'Raya Jatibarang',
+    price: 290000,
+    x: 626,
+    y: 2638,
+    w: 122,
+    h: 96,
+    roofColor: '#78716c',
+    wallColor: '#a8a29e',
+    description: 'Kavling datar dekat kawasan pertumbuhan ekonomi Stasiun Jatibarang.',
+    energyRestore: 55,
+  },
+  {
+    id: 'prop_house_1',
+    kind: 'house',
+    name: 'Rumah Jadi Pesisir',
+    district: 'Karangsong Asri',
+    price: 680000,
+    x: 3110,
+    y: 1978,
+    w: 150,
+    h: 98,
+    roofColor: '#0f766e',
+    wallColor: '#f8fafc',
+    description: 'Hunian minimalis siap huni 2 kamar lengkap dengan teras angin pantai.',
+    energyRestore: 95,
+  },
+  {
+    id: 'prop_house_2',
+    kind: 'house',
+    name: 'Rumah Jadi Kartini Asri',
+    district: 'Jl. RA Kartini Selatan',
+    price: 750000,
+    x: 468,
+    y: 2770,
+    w: 138,
+    h: 96,
+    roofColor: '#9a3412',
+    wallColor: '#fef3c7',
+    description: 'Rumah keluarga asri dekat akses kota & jalur Stasiun Jatibarang.',
+    energyRestore: 100,
+  },
+  {
+    id: 'prop_house_3',
+    kind: 'house',
+    name: 'Rumah Jadi Karangsong',
+    district: 'Tepi Pantai Karangsong',
+    price: 850000,
+    x: 3476,
+    y: 1744,
+    w: 156,
+    h: 100,
+    roofColor: '#0369a1',
+    wallColor: '#f1f5f9',
+    description: 'Villa nyaman sejuk menghadap jalur wisata Pasar Ikan & Pantai Karangsong.',
+    energyRestore: 100,
+  },
+];
+
+export const NPC_PROPERTY_BUYERS: string[] = [
+  'H. Darmawan (Pengusaha)',
+  'Bu Lilis (Warga)',
+  'Mas Agung (Investor)',
+  'Pak Wawan (Pensiunan)',
+  'Teh Rina (Pedagang)',
+  'Dr. Hendra',
+];
+
+// =========================================================================
+// NEW INDRAMAYU VENUES: HOSPITALS, KARAOKE & HIDDEN ALLEY VENUE
+// =========================================================================
+
+export interface HospitalServiceInfo {
+  id: string;
+  name: string;
+  shortLabel: string;
+  fee: number;
+  energyRestore: number;
+  description: string;
+}
+
+export const HOSPITAL_SERVICES: Record<string, HospitalServiceInfo> = {
+  b_rs_mm: {
+    id: 'b_rs_mm',
+    name: 'Rumah Sakit MM Indramayu',
+    shortLabel: 'RS MM',
+    fee: 25000,
+    energyRestore: 100,
+    description: 'Pemeriksaan cepat & infus vitamin pemulih stamina penuh.',
+  },
+  b_rsud: {
+    id: 'b_rsud',
+    name: 'RSUD Indramayu',
+    shortLabel: 'RSUD',
+    fee: 20000,
+    energyRestore: 100,
+    description: 'Layanan kesehatan umum BPJS & IGD 24 jam milik daerah.',
+  },
+  b_klinik_ide: {
+    id: 'b_klinik_ide',
+    name: 'Klinik Ide Indramayu',
+    shortLabel: 'Klinik Ide',
+    fee: 15000,
+    energyRestore: 80,
+    description: 'Klinik pratama praktis untuk cek kesehatan & suntik bugar.',
+  },
+};
+
+export interface KaraokeServiceInfo {
+  id: string;
+  name: string;
+  shortLabel: string;
+  fee: number;
+  energyRestore: number;
+  rebelGain: number;
+  tagline: string;
+}
+
+export const KARAOKE_SERVICES: Record<string, KaraokeServiceInfo> = {
+  b_kar_achils: {
+    id: 'b_kar_achils',
+    name: 'Achils Karaoke',
+    shortLabel: 'Achils',
+    fee: 35000,
+    energyRestore: 45,
+    rebelGain: 18,
+    tagline: 'Ruang VIP lampu neon & playlist dangdut pantura hits.',
+  },
+  b_kar_mm: {
+    id: 'b_kar_mm',
+    name: 'MM Karaoke',
+    shortLabel: 'MM Karaoke',
+    fee: 45000,
+    energyRestore: 55,
+    rebelGain: 24,
+    tagline: 'Audio jernih, paket minuman dingin, lepas penat lembur!',
+  },
+  b_kar_ratu: {
+    id: 'b_kar_ratu',
+    name: 'Ratu Karaoke',
+    shortLabel: 'Ratu',
+    fee: 50000,
+    energyRestore: 60,
+    rebelGain: 28,
+    tagline: 'Karaoke pesisir eksklusif favorit rombongan sore Karangsong.',
+  },
+};
+
+export const HIDDEN_SPA_INFO = {
+  id: 'b_hidden_spa',
+  name: 'Pijat "Bintang Malam" (Gang Sepi)',
+  fee: 60000,
+  energyRestore: 65,
+  rebelGain: 35,
+  riskChance: 0.45,
+  description: 'Tempat pijat tersembunyi di gang sepi belakang Pantura Barat. Katanya sih pijat urat... tapi agak rawan razia!',
+};
 
 export function sanitizeDisplayName(raw: string): string {
   return raw

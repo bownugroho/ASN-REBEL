@@ -2651,6 +2651,255 @@ function buildFishMarketGenerator(
 }
 
 // =========================================================================
+// NEW INDRAMAYU VENUES: HOSPITAL, GYM, KARAOKE & HIDDEN BACK-ALLEY VENUE
+// =========================================================================
+
+function buildHospitalGenerator(
+  group: THREE.Group,
+  b: BuildingRect,
+  lib: BuildingAssetLibrary,
+  ctx: BuildingBuildContext
+): void {
+  const bw = b.w * ctx.scale;
+  const bd = b.h * ctx.scale;
+  const bh = b.height * ctx.scale;
+
+  const whiteWall = lib.getMat('hospWhiteWall', () =>
+    new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.78, metalness: 0.04 })
+  );
+  const accentMat = lib.getMat(`hospAccent_${b.roofColor}`, () =>
+    new THREE.MeshStandardMaterial({ color: b.roofColor, roughness: 0.55, metalness: 0.14 })
+  );
+  const glassMat = lib.getMat('hospGlass', () =>
+    new THREE.MeshStandardMaterial({ color: '#bae6fd', roughness: 0.18, metalness: 0.45 })
+  );
+  const crossRed = lib.getMat('hospCrossRed', () =>
+    new THREE.MeshBasicMaterial({ color: '#dc2626' })
+  );
+  const ambBayMat = lib.getMat('hospAmbBay', () =>
+    new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.85 })
+  );
+
+  // Main multi-story clinical block
+  const body = new THREE.Mesh(lib.unitBox, whiteWall);
+  body.scale.set(bw * 0.94, bh, bd * 0.9);
+  body.position.set(0, bh / 2, 0);
+  body.castShadow = !ctx.isSoftwareGl;
+  body.receiveShadow = !ctx.isSoftwareGl;
+  group.add(body);
+
+  // Colored roof crown band
+  const crown = new THREE.Mesh(lib.unitBox, accentMat);
+  crown.scale.set(bw * 0.98, 0.75, bd * 0.94);
+  crown.position.set(0, bh + 0.3, 0);
+  group.add(crown);
+
+  // Clean horizontal glass window bands (front & back)
+  for (let row = 0; row < 2; row++) {
+    const wy = 2.6 + row * 2.55;
+    if (wy > bh - 0.8) break;
+    const winF = new THREE.Mesh(lib.unitPlane, glassMat);
+    winF.scale.set(bw * 0.82, 1.15, 1);
+    winF.position.set(0, wy, bd * 0.451);
+    const winB = new THREE.Mesh(lib.unitPlane, glassMat);
+    winB.rotation.y = Math.PI;
+    winB.scale.set(bw * 0.82, 1.15, 1);
+    winB.position.set(0, wy, -bd * 0.451);
+    group.add(winF, winB);
+  }
+
+  // Ambulance canopy & red cross emblem on front/east side
+  const canopy = new THREE.Mesh(lib.unitBox, accentMat);
+  canopy.scale.set(bw * 0.44, 0.32, 2.2);
+  canopy.position.set(0, 2.65, bd * 0.5);
+  const bayPad = new THREE.Mesh(lib.unitBox, ambBayMat);
+  bayPad.scale.set(bw * 0.5, 0.08, 2.4);
+  bayPad.position.set(0, 0.04, bd * 0.5);
+  group.add(canopy, bayPad);
+
+  // Iconic Medical Cross on facade
+  const crossV = new THREE.Mesh(lib.unitBox, crossRed);
+  crossV.scale.set(0.42, 1.45, 0.14);
+  crossV.position.set(0, bh - 0.9, bd * 0.46);
+  const crossH = new THREE.Mesh(lib.unitBox, crossRed);
+  crossH.scale.set(1.45, 0.42, 0.14);
+  crossH.position.set(0, bh - 0.9, bd * 0.46);
+  group.add(crossV, crossH);
+
+  // Signboard
+  const signTex = lib.getSignTexture(
+    `hosp_${b.id}`,
+    b.shortLabel || b.name.toUpperCase(),
+    'LAYANAN KESEHATAN & IGD 24 JAM',
+    '#f8fafc',
+    b.roofColor,
+    '#0f172a',
+    '+'
+  );
+  const signMat = lib.getMat(`hospSign_${b.id}`, () => new THREE.MeshBasicMaterial({ map: signTex }));
+  const signF = new THREE.Mesh(lib.unitPlane, signMat);
+  signF.scale.set(Math.min(bw * 0.78, 8.2), 1.35, 1);
+  signF.position.set(0, bh + 1.4, bd * 0.47);
+  group.add(signF);
+}
+
+function buildGymGenerator(
+  group: THREE.Group,
+  b: BuildingRect,
+  lib: BuildingAssetLibrary,
+  ctx: BuildingBuildContext
+): void {
+  const bw = b.w * ctx.scale;
+  const bd = b.h * ctx.scale;
+  const bh = b.height * ctx.scale;
+
+  const baseMat = lib.getMat(`gymBase_${b.wallColor}`, () =>
+    new THREE.MeshStandardMaterial({ color: b.wallColor, roughness: 0.62, metalness: 0.16 })
+  );
+  const accentMat = lib.getMat(`gymAccent_${b.roofColor}`, () =>
+    new THREE.MeshStandardMaterial({ color: b.roofColor, roughness: 0.42, metalness: 0.28 })
+  );
+  const glassMat = lib.getMat('gymGlass', () =>
+    new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.16, metalness: 0.6, opacity: 0.75, transparent: true })
+  );
+
+  const body = new THREE.Mesh(lib.unitBox, baseMat);
+  body.scale.set(bw * 0.94, bh, bd * 0.92);
+  body.position.set(0, bh / 2, 0);
+  body.castShadow = !ctx.isSoftwareGl;
+  group.add(body);
+
+  // Sporty angled stripe band + dark fascia
+  const fascia = new THREE.Mesh(lib.unitBox, accentMat);
+  fascia.scale.set(bw * 0.98, 1.15, bd * 0.96);
+  fascia.position.set(0, bh - 0.35, 0);
+  group.add(fascia);
+
+  // Floor-to-ceiling athletic glass frontage
+  const glassF = new THREE.Mesh(lib.unitPlane, glassMat);
+  glassF.scale.set(bw * 0.84, Math.max(2.2, bh * 0.62), 1);
+  glassF.position.set(0, bh * 0.36, bd * 0.465);
+  group.add(glassF);
+
+  const signTex = lib.getSignTexture(
+    `gym_${b.id}`,
+    b.shortLabel || b.name.toUpperCase(),
+    'FITNESS · CARDIO · WORKOUT',
+    '#0f172a',
+    b.roofColor,
+    '#f8fafc',
+    'GYM'
+  );
+  const signMat = lib.getMat(`gymSign_${b.id}`, () => new THREE.MeshBasicMaterial({ map: signTex }));
+  const signF = new THREE.Mesh(lib.unitPlane, signMat);
+  signF.scale.set(Math.min(bw * 0.86, 8.2), 1.4, 1);
+  signF.position.set(0, bh + 0.95, bd * 0.48);
+  group.add(signF);
+}
+
+function buildKaraokeGenerator(
+  group: THREE.Group,
+  b: BuildingRect,
+  lib: BuildingAssetLibrary,
+  ctx: BuildingBuildContext
+): void {
+  const bw = b.w * ctx.scale;
+  const bd = b.h * ctx.scale;
+  const bh = b.height * ctx.scale;
+
+  const darkMat = lib.getMat(`karDark_${b.wallColor}`, () =>
+    new THREE.MeshStandardMaterial({ color: b.wallColor, roughness: 0.45, metalness: 0.32 })
+  );
+  const neonMat = lib.getMat(`karNeon_${b.roofColor}`, () =>
+    new THREE.MeshBasicMaterial({ color: b.roofColor })
+  );
+  const goldNeon = lib.getMat('karGoldNeon', () =>
+    new THREE.MeshBasicMaterial({ color: '#facc15' })
+  );
+
+  const body = new THREE.Mesh(lib.unitBox, darkMat);
+  body.scale.set(bw * 0.94, bh, bd * 0.92);
+  body.position.set(0, bh / 2, 0);
+  body.castShadow = !ctx.isSoftwareGl;
+  group.add(body);
+
+  // Vibrant glowing neon perimeter trim
+  const trimTop = new THREE.Mesh(lib.unitBox, neonMat);
+  trimTop.scale.set(bw * 0.98, 0.24, bd * 0.96);
+  trimTop.position.set(0, bh - 0.12, 0);
+  const trimMid = new THREE.Mesh(lib.unitBox, goldNeon);
+  trimMid.scale.set(bw * 0.96, 0.16, 0.14);
+  trimMid.position.set(0, bh * 0.48, bd * 0.465);
+  const trimSide = new THREE.Mesh(lib.unitBox, neonMat);
+  trimSide.scale.set(0.2, bh * 0.85, 0.2);
+  trimSide.position.set(-bw * 0.46, bh * 0.425, bd * 0.465);
+  const trimSideR = trimSide.clone();
+  trimSideR.position.x = bw * 0.46;
+  group.add(trimTop, trimMid, trimSide, trimSideR);
+
+  // Illuminated marquee sign
+  const signTex = lib.getSignTexture(
+    `kar_${b.id}`,
+    b.shortLabel || b.name.toUpperCase(),
+    'KARAOKE · LOUNGE · VIP ROOM',
+    '#1e1b4b',
+    b.roofColor,
+    '#fef08a',
+    'VIP'
+  );
+  const signMat = lib.getMat(`karSign_${b.id}`, () => new THREE.MeshBasicMaterial({ map: signTex }));
+  const signF = new THREE.Mesh(lib.unitPlane, signMat);
+  signF.scale.set(Math.min(bw * 0.88, 8.6), 1.55, 1);
+  signF.position.set(0, bh + 1.0, bd * 0.48);
+  group.add(signF);
+}
+
+function buildHiddenSpaGenerator(
+  group: THREE.Group,
+  b: BuildingRect,
+  lib: BuildingAssetLibrary,
+  ctx: BuildingBuildContext
+): void {
+  // Deliberately low-key dark concrete building tucked in the back alley — NO big billboard!
+  const bw = b.w * ctx.scale;
+  const bd = b.h * ctx.scale;
+  const bh = b.height * ctx.scale;
+
+  const alleyWall = lib.getMat('hiddenAlleyWall', () =>
+    new THREE.MeshStandardMaterial({ color: '#44403c', roughness: 0.92, metalness: 0.04 })
+  );
+  const roofMat = lib.getMat('hiddenAlleyRoof', () =>
+    new THREE.MeshStandardMaterial({ color: '#292524', roughness: 0.9 })
+  );
+  const doorMat = lib.getMat('hiddenAlleyDoor', () =>
+    new THREE.MeshStandardMaterial({ color: '#450a0a', roughness: 0.72 })
+  );
+  const dimLantern = lib.getMat('hiddenAlleyLantern', () =>
+    new THREE.MeshBasicMaterial({ color: '#fb7185' })
+  );
+
+  const body = new THREE.Mesh(lib.unitBox, alleyWall);
+  body.scale.set(bw, bh, bd);
+  body.position.set(0, bh / 2, 0);
+  body.castShadow = !ctx.isSoftwareGl;
+  group.add(body);
+
+  const roof = new THREE.Mesh(lib.unitBox, roofMat);
+  roof.scale.set(bw + 0.3, 0.32, bd + 0.3);
+  roof.position.set(0, bh + 0.14, 0);
+  group.add(roof);
+
+  // Small discreet wooden doorway facing +X alley + one tiny dim rose lantern
+  const door = new THREE.Mesh(lib.unitBox, doorMat);
+  door.scale.set(0.16, 2.2, 1.35);
+  door.position.set(bw / 2 + 0.04, 1.1, 0);
+  const lantern = new THREE.Mesh(lib.sphereLow, dimLantern);
+  lantern.scale.set(0.26, 0.32, 0.26);
+  lantern.position.set(bw / 2 + 0.32, 2.55, 0.9);
+  group.add(door, lantern);
+}
+
+// =========================================================================
 // DISPATCHER ENTRY POINT
 // =========================================================================
 
@@ -2711,6 +2960,18 @@ export function buildRealisticBuilding(
       break;
     case 'fish_market':
       buildFishMarketGenerator(group, b, lib, ctx);
+      break;
+    case 'hospital':
+      buildHospitalGenerator(group, b, lib, ctx);
+      break;
+    case 'gym':
+      buildGymGenerator(group, b, lib, ctx);
+      break;
+    case 'karaoke':
+      buildKaraokeGenerator(group, b, lib, ctx);
+      break;
+    case 'hidden_spa':
+      buildHiddenSpaGenerator(group, b, lib, ctx);
       break;
     case 'landmark':
     default:

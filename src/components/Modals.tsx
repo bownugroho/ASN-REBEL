@@ -59,8 +59,20 @@ import {
   SPORT_ACTIVITIES,
   SportActivityDef,
   WorldEventState,
+  buildRoleMissions,
+  getRoleById,
+  type OwnedPropertyRecord,
+  PROPERTY_LISTINGS,
 } from '../shared/types';
 import type { ActivitySpot, NpcSpawn } from '../shared/indramayuMap';
+import type { StreetEventSnapshot } from '../game/world3d';
+import {
+  JoggingMiniGame,
+  PushupMiniGame,
+  RallyMiniGame,
+  SportPerformance,
+  SportResultView,
+} from './SportMiniGames';
 import {
   ACTIVITY_SPOTS,
   BEACH_ZONE,
@@ -82,6 +94,9 @@ import {
   TRAFFIC_LIGHTS,
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  GYM_SPOTS,
+  HOSPITAL_SPOTS,
+  KARAOKE_SPOTS,
 } from '../shared/indramayuMap';
 import { fetchLeaderboard } from '../lib/firebase';
 
@@ -139,6 +154,8 @@ interface MissionModalProps {
   onCancelCrime: () => void;
   onAcceptSideQuest: (quest: SideQuestDef) => void;
   onCancelSideQuest: () => void;
+  activeRoleId?: string;
+  onOpenRoleSelector?: () => void;
   onClose: () => void;
 }
 
@@ -155,15 +172,19 @@ export function MissionModal({
   onCancelCrime,
   onAcceptSideQuest,
   onCancelSideQuest,
+  activeRoleId,
+  onOpenRoleSelector,
   onClose,
 }: MissionModalProps) {
   const [tab, setTab] = useState<'instansi' | 'kriminal' | 'sidequest'>(initialTab);
   const [filter, setFilter] = useState<'mine' | 'all'>('mine');
   const myAgency = AGENCY_MAP[profile.agency];
+  const myRole = getRoleById(activeRoleId, profile.agency);
+  const roleMissions = buildRoleMissions(profile.agency, myRole.id);
   const list =
     filter === 'mine'
-      ? MISSIONS.filter((m) => m.agency === profile.agency)
-      : MISSIONS;
+      ? roleMissions
+      : [...roleMissions, ...MISSIONS.filter((m) => m.agency !== profile.agency)];
 
   return (
     <div className="fixed inset-0 z-40 bg-black/82 flex items-end sm:items-center justify-center p-0 sm:p-4 safe-top safe-bottom">
@@ -190,8 +211,17 @@ export function MissionModal({
                   ? 'Hadiah besar, tetapi patroli polisi akan mengejar & menahan Anda!'
                   : tab === 'sidequest'
                     ? 'Bantu pedagang kaki lima, pengamen & supir angkot di jalanan.'
-                    : 'Setiap instansi memiliki 3 tugas lapangan yang berbeda.'}
+                    : `Jabatan aktif: ${myRole.title} (${myAgency.shortName})`}
               </p>
+              {tab === 'instansi' && onOpenRoleSelector && (
+                <button
+                  type="button"
+                  onClick={onOpenRoleSelector}
+                  className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-[10px] font-bold text-amber-300"
+                >
+                  Ganti Jabatan ({myRole.shortTitle})
+                </button>
+              )}
             </div>
           </div>
           <button
@@ -1095,6 +1125,8 @@ interface FullMapModalProps {
   activeSideQuest: SideQuestDef | null;
   worldEvent: WorldEventState;
   waypoint: { x: number; y: number; label: string } | null;
+  streetEvent?: StreetEventSnapshot | null;
+  propertyOwners?: Record<string, OwnedPropertyRecord>;
   onSetWaypoint: (wp: { x: number; y: number; label: string } | null) => void;
   onClose: () => void;
 }
@@ -1110,9 +1142,12 @@ export function FullMapModal({
   activeSideQuest,
   worldEvent,
   waypoint,
+  streetEvent,
+  propertyOwners,
   onSetWaypoint,
   onClose,
 }: FullMapModalProps) {
+  const [mapZoom, setMapZoom] = useState<1 | 1.6 | 2.5>(1);
   const realBuildings = BUILDINGS.filter((b) => Boolean(b.facadeImage));
   const otherPlayers = onlinePlayers.filter((p) =>
     myClientId ? p.clientId !== myClientId : p.uid !== profile.uid
@@ -1124,22 +1159,73 @@ export function FullMapModal({
     ? Math.round(Math.hypot(waypoint.x - playerPos.x, waypoint.y - playerPos.y) * 0.6)
     : 0;
 
+  // Compute active 1:1 viewBox centered on player when zoomed in
+  const vbW = WORLD_WIDTH / mapZoom;
+  const vbH = WORLD_HEIGHT / mapZoom;
+  const vbX =
+    mapZoom === 1
+      ? 0
+      : Math.max(0, Math.min(WORLD_WIDTH - vbW, playerPos.x - vbW / 2));
+  const vbY =
+    mapZoom === 1
+      ? 0
+      : Math.max(0, Math.min(WORLD_HEIGHT - vbH, playerPos.y - vbH / 2));
+
+  const keyBadges: Array<{ txt: string; x: number; y: number; bg: string; w: number }> = [
+    { txt: 'KPU', x: 1060, y: 1928, bg: '#dc2626', w: 185 },
+    { txt: 'Bank BRI', x: 1002, y: 2358, bg: '#00529c', w: 290 },
+    { txt: 'Mall', x: 1945, y: 940, bg: '#db2777', w: 190 },
+    { txt: 'MPP', x: 1026, y: 98, bg: '#0284c7', w: 185 },
+    { txt: 'Pasar Ikan', x: 3594, y: 1522, bg: '#0891b2', w: 340 },
+    { txt: 'Minimarket', x: 248, y: 970, bg: '#ef4444', w: 345 },
+    { txt: 'Minimarket', x: 2010, y: 508, bg: '#2563eb', w: 345 },
+    { txt: 'Spot Olahraga', x: 1468, y: 224, bg: '#16a34a', w: 430 },
+    { txt: 'Spot Olahraga', x: 1470, y: 1380, bg: '#16a34a', w: 430 },
+    { txt: 'Masjid Agung', x: 1008, y: 1246, bg: '#059669', w: 390 },
+  ];
+  HOSPITAL_SPOTS.forEach((hs) => {
+    keyBadges.push({ txt: hs.shortLabel, x: hs.x, y: hs.y - 36, bg: '#0d9488', w: 280 });
+  });
+  GYM_SPOTS.forEach((gs) => {
+    keyBadges.push({ txt: gs.shortLabel, x: gs.x, y: gs.y - 36, bg: '#65a30d', w: 270 });
+  });
+  KARAOKE_SPOTS.forEach((ks) => {
+    keyBadges.push({ txt: ks.shortLabel, x: ks.x, y: ks.y - 36, bg: '#a21caf', w: 270 });
+  });
+  PROPERTY_LISTINGS.forEach((p) => {
+    const own = propertyOwners?.[p.id];
+    keyBadges.push({
+      txt: own ? (own.isPlayer ? 'Milik Saya' : 'Terjual') : p.kind === 'land' ? 'Tanah' : 'Rumah',
+      x: p.x + p.w / 2,
+      y: p.y + p.h / 2,
+      bg: own ? (own.isPlayer ? '#10b981' : '#475569') : '#d97706',
+      w: own?.isPlayer ? 310 : 210,
+    });
+  });
+  HOUSING_OPTIONS.forEach((hOpt) => {
+    keyBadges.push({
+      txt: hOpt.id === profile.housingId ? 'Kost Saya' : 'Kost',
+      x: hOpt.x,
+      y: hOpt.y - 44,
+      bg: '#7c3aed',
+      w: hOpt.id === profile.housingId ? 310 : 185,
+    });
+  });
+
   const handleMapClick = (e: React.MouseEvent<SVGSVGElement>) => {
     const svg = e.currentTarget;
     const rect = svg.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    // Compute exact viewBox coords accounting for preserveAspectRatio="xMidYMid meet"
-    const scale = Math.min(rect.width / WORLD_WIDTH, rect.height / WORLD_HEIGHT);
-    const drawW = WORLD_WIDTH * scale;
-    const drawH = WORLD_HEIGHT * scale;
+    const scale = Math.min(rect.width / vbW, rect.height / vbH);
+    const drawW = vbW * scale;
+    const drawH = vbH * scale;
     const offsetX = (rect.width - drawW) / 2;
     const offsetY = (rect.height - drawH) / 2;
-    const rawX = (e.clientX - rect.left - offsetX) / scale;
-    const rawY = (e.clientY - rect.top - offsetY) / scale;
+    const rawX = vbX + (e.clientX - rect.left - offsetX) / scale;
+    const rawY = vbY + (e.clientY - rect.top - offsetY) / scale;
     const tx = Math.max(120, Math.min(WORLD_WIDTH - 120, Math.round(rawX)));
     const ty = Math.max(120, Math.min(WORLD_HEIGHT - 120, Math.round(rawY)));
 
-    // Snap label nicely to closest landmark/building if within 120 units
     let label = 'Titik Tujuan Peta';
     let bestD = 125;
     for (const b of BUILDINGS) {
@@ -1197,22 +1283,46 @@ export function FullMapModal({
 
         <div className="flex-1 min-h-0 mobile-scroll chat-scroll grid grid-cols-1 lg:grid-cols-12">
           <div className="lg:col-span-9 p-3 sm:p-4 bg-slate-950 relative">
-            {waypoint && (
-              <div className="mb-2 inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-cyan-950/90 border border-cyan-400/60 text-xs text-cyan-200 font-semibold">
-                <Navigation className="w-3.5 h-3.5 text-cyan-300" />
-                <span>
-                  Tujuan: <strong className="text-white">{waypoint.label}</strong> · Jarak {routeDistanceM}m
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              {waypoint ? (
+                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-sky-950/90 border border-sky-400/60 text-xs text-sky-200 font-semibold">
+                  <Navigation className="w-3.5 h-3.5 text-sky-300" />
+                  <span>
+                    Tujuan: <strong className="text-white">{waypoint.label}</strong> · {routeDistanceM}m
+                  </span>
+                </div>
+              ) : (
+                <span className="text-[11px] text-slate-400">
+                  Klik lokasi di peta untuk pasang penunjuk arah minimalis.
                 </span>
+              )}
+              <div className="flex items-center gap-1 bg-slate-900 border border-white/10 p-0.5 rounded-lg">
+                {([1, 1.6, 2.5] as const).map((z) => (
+                  <button
+                    key={z}
+                    type="button"
+                    onClick={() => setMapZoom(z)}
+                    className={`px-2 py-1 rounded-md text-[11px] font-mono font-bold transition-colors ${
+                      mapZoom === z
+                        ? 'bg-sky-500 text-slate-950'
+                        : 'text-slate-300 hover:bg-white/10'
+                    }`}
+                  >
+                    {z}x
+                  </button>
+                ))}
               </div>
-            )}
+            </div>
             <svg
-              viewBox={`0 0 ${WORLD_WIDTH} ${WORLD_HEIGHT}`}
+              viewBox={`${vbX} ${vbY} ${vbW} ${vbH}`}
               onClick={handleMapClick}
-              className="w-full h-auto max-h-[60dvh] rounded-lg border border-white/10 bg-[#213325] cursor-crosshair"
+              className="w-full h-auto max-h-[60dvh] rounded-lg border border-slate-300/25 bg-[#1a2430] cursor-crosshair"
             >
+              {/* Solid clean landmass */}
+              <rect x={0} y={0} width={WORLD_WIDTH} height={WORLD_HEIGHT} fill="#1a2430" />
               {/* Sandy beach & Java Sea (Pantai Karangsong) */}
-              <rect x={BEACH_ZONE.x} y={0} width={BEACH_ZONE.w} height={WORLD_HEIGHT} fill="#c8ab6f" />
-              <rect x={SEA_SHORE_X} y={0} width={WORLD_WIDTH - SEA_SHORE_X} height={WORLD_HEIGHT} fill="#1b7a9e" />
+              <rect x={BEACH_ZONE.x} y={0} width={BEACH_ZONE.w} height={WORLD_HEIGHT} fill="#bda16a" />
+              <rect x={SEA_SHORE_X} y={0} width={WORLD_WIDTH - SEA_SHORE_X} height={WORLD_HEIGHT} fill="#14668a" />
               {/* Wooden pier at Karangsong */}
               <rect x={PIER_RECT.x} y={PIER_RECT.y} width={PIER_RECT.w} height={PIER_RECT.h} fill="#9a6b39" />
               {/* Pantura Railway Line (Stasiun Jatibarang) */}
@@ -1222,7 +1332,8 @@ export function FullMapModal({
                 x2={SEA_SHORE_X}
                 y2={RAILWAY_Y}
                 stroke="#cbd5e1"
-                strokeWidth={18}
+                strokeWidth={16}
+                strokeOpacity={0.75}
                 strokeDasharray="48 28"
               />
               <path
@@ -1231,86 +1342,91 @@ export function FullMapModal({
                   const x = RIVER_CENTER_X(y);
                   return `${i === 0 ? 'M' : 'L'} ${x} ${y}`;
                 }).join(' ')}
-                stroke="#1d7593"
+                stroke="#14668a"
                 strokeWidth={RIVER_HALF_WIDTH * 2}
                 fill="none"
+                strokeLinecap="round"
               />
               {PARKS.map((p, idx) => (
-                <rect key={idx} x={p.x} y={p.y} width={p.w} height={p.h} rx={12} fill="#2e633b" />
+                <rect key={idx} x={p.x} y={p.y} width={p.w} height={p.h} rx={12} fill="#22543d" />
+              ))}
+              {/* High-contrast Roads: subtle white border layer underneath dark gray asphalt */}
+              {ROADS.map((r, idx) => (
+                <rect
+                  key={`rb-${idx}`}
+                  x={r.x - 10}
+                  y={r.y - 10}
+                  width={r.w + 20}
+                  height={r.h + 20}
+                  fill="#e2e8f0"
+                  fillOpacity={0.48}
+                />
               ))}
               {ROADS.map((r, idx) => (
-                <rect key={idx} x={r.x} y={r.y} width={r.w} height={r.h} fill="#334155" />
+                <rect key={idx} x={r.x} y={r.y} width={r.w} height={r.h} fill="#2c3543" />
               ))}
               {BRIDGES.map((b) => (
-                <rect key={b.id} x={b.x} y={b.y} width={b.w} height={b.h} fill="#64748b" />
+                <rect key={b.id} x={b.x} y={b.y} width={b.w} height={b.h} fill="#475569" stroke="#cbd5e1" strokeOpacity={0.5} strokeWidth={8} />
               ))}
               {PARKING_LOTS.map((pk) => (
-                <rect key={pk.id} x={pk.x} y={pk.y} width={pk.w} height={pk.h} fill="#293548" />
+                <rect key={pk.id} x={pk.x} y={pk.y} width={pk.w} height={pk.h} fill="#242e3d" />
               ))}
-              <circle cx={BUNDERAN_MANGGA.x} cy={BUNDERAN_MANGGA.y} r={BUNDERAN_MANGGA.outerR} fill="#334155" />
+              <circle cx={BUNDERAN_MANGGA.x} cy={BUNDERAN_MANGGA.y} r={BUNDERAN_MANGGA.outerR} fill="#2c3543" stroke="#e2e8f0" strokeOpacity={0.5} strokeWidth={12} />
               <circle cx={BUNDERAN_MANGGA.x} cy={BUNDERAN_MANGGA.y} r={BUNDERAN_MANGGA.innerR} fill="#f59e0b" />
 
               {BUILDINGS.map((b) => (
-                <g key={b.id}>
-                  <rect
-                    x={b.x}
-                    y={b.y}
-                    width={b.w}
-                    height={b.h}
-                    fill={
-                      b.agencyId
-                        ? AGENCY_MAP[b.agencyId].color
-                        : b.kind === 'mpp'
-                          ? '#0284c7'
-                          : b.kind === 'bank'
-                            ? '#00529c'
-                            : b.kind === 'fish_market'
-                              ? '#06b6d4'
-                              : b.kind === 'mall'
-                                ? '#ec4899'
-                                : b.kind === 'swalayan'
-                                  ? '#38bdf8'
-                                  : b.kind === 'mosque'
-                                    ? '#10b981'
-                                    : b.kind === 'cafe' || b.kind === 'showroom'
-                                      ? '#f59e0b'
-                                      : b.kind === 'sport_center'
-                                        ? '#16a34a'
-                                        : b.kind === 'minimarket'
-                                          ? b.shopId === 'alfamart'
-                                            ? '#ef4444'
-                                            : b.shopId === 'indomaret'
-                                              ? '#2563eb'
-                                              : '#14b8a6'
-                                          : b.housingId
-                                            ? b.housingId === profile.housingId
-                                              ? '#a855f7'
-                                              : b.housingId === 'rumah_indramayu'
-                                                ? '#0ea5e9'
-                                                : '#8b5cf6'
-                                            : b.kind === 'station'
-                                              ? '#ea580c'
-                                              : b.kind === 'house'
-                                                ? '#475569'
-                                                : '#64748b'
-                    }
-                    stroke={b.kind === 'bank' ? '#f37021' : '#0f172a'}
-                    strokeWidth={b.kind === 'bank' ? 14 : 8}
-                  />
-                  {b.shortLabel && (
-                    <text
-                      x={b.x + b.w / 2}
-                      y={b.y - 16}
-                      fill="#fef3c7"
-                      fontSize={48}
-                      fontWeight={700}
-                      textAnchor="middle"
-                      fontFamily="Barlow Condensed, sans-serif"
-                    >
-                      {b.shortLabel}
-                    </text>
-                  )}
-                </g>
+                <rect
+                  key={b.id}
+                  x={b.x}
+                  y={b.y}
+                  width={b.w}
+                  height={b.h}
+                  fill={
+                    b.agencyId
+                      ? AGENCY_MAP[b.agencyId].color
+                      : b.kind === 'mpp'
+                        ? '#0284c7'
+                        : b.kind === 'bank'
+                          ? '#1d4ed8'
+                          : b.kind === 'fish_market'
+                            ? '#06b6d4'
+                            : b.kind === 'mall'
+                              ? '#db2777'
+                              : b.kind === 'swalayan'
+                                ? '#38bdf8'
+                                : b.kind === 'mosque'
+                                  ? '#10b981'
+                                  : b.kind === 'cafe' || b.kind === 'showroom'
+                                    ? '#f59e0b'
+                                    : b.kind === 'sport_center'
+                                      ? '#16a34a'
+                                      : b.kind === 'minimarket'
+                                        ? b.shopId === 'alfamart'
+                                          ? '#ef4444'
+                                          : b.shopId === 'indomaret'
+                                            ? '#2563eb'
+                                            : '#14b8a6'
+                                        : b.housingId
+                                          ? b.housingId === profile.housingId
+                                            ? '#a855f7'
+                                            : '#7c3aed'
+                                          : b.kind === 'station'
+                                            ? '#ea580c'
+                                            : b.kind === 'hospital'
+                                              ? '#0d9488'
+                                              : b.kind === 'gym'
+                                                ? '#84cc16'
+                                                : b.kind === 'karaoke'
+                                                  ? '#c026d3'
+                                                  : b.kind === 'hidden_spa'
+                                                    ? '#3d4c61'
+                                                    : b.kind === 'house'
+                                                      ? '#3d4c61'
+                                                      : '#4f5f76'
+                  }
+                  stroke={b.kind === 'bank' ? '#f97316' : '#0f172a'}
+                  strokeWidth={b.kind === 'bank' ? 16 : 9}
+                />
               ))}
 
               {LANDMARK_LABELS.map((lm) => (
@@ -1318,8 +1434,8 @@ export function FullMapModal({
                   key={lm.name}
                   x={lm.x}
                   y={lm.y}
-                  fill="rgba(255,255,255,0.72)"
-                  fontSize={40}
+                  fill="rgba(226,232,240,0.48)"
+                  fontSize={36}
                   fontWeight={600}
                   textAnchor="middle"
                   fontFamily="Plus Jakarta Sans, sans-serif"
@@ -1327,6 +1443,41 @@ export function FullMapModal({
                   {lm.name}
                 </text>
               ))}
+
+              {/* Crisp color-coded Landmark Icon Badges + Short Readable Labels */}
+              {keyBadges.map((kb, idx) => (
+                <g key={`${kb.txt}-${idx}`}>
+                  <rect
+                    x={kb.x - kb.w / 2}
+                    y={kb.y - 38}
+                    width={kb.w}
+                    height={72}
+                    rx={16}
+                    fill={kb.bg}
+                    stroke="#0f172a"
+                    strokeWidth={10}
+                  />
+                  <text
+                    x={kb.x}
+                    y={kb.y + 12}
+                    fill="#ffffff"
+                    fontSize={44}
+                    fontWeight={800}
+                    textAnchor="middle"
+                    fontFamily="Plus Jakarta Sans, sans-serif"
+                  >
+                    {kb.txt}
+                  </text>
+                </g>
+              ))}
+
+              {/* Live street event (Copet dikejar Polisi) marker */}
+              {streetEvent?.active && (
+                <g>
+                  <circle cx={streetEvent.thiefX} cy={streetEvent.thiefY} r={100} fill="none" stroke="#f97316" strokeWidth={18} />
+                  <circle cx={streetEvent.thiefX} cy={streetEvent.thiefY} r={42} fill="#f97316" stroke="#0f172a" strokeWidth={10} />
+                </g>
+              )}
 
               {worldEvent.x && worldEvent.y && (
                 <g>
@@ -1858,7 +2009,7 @@ export function JailModal({
           <Lock className="w-7 h-7 text-red-300 shrink-0" />
           <div>
             <div className="text-[11px] font-bold uppercase tracking-wider text-red-300">
-              Tertangkap Patroli Polisi!
+              Tertangkap! Patroli Polisi
             </div>
             <h2 className="font-display text-2xl font-bold text-white leading-tight">
               Sel Tahanan Mapolres Indramayu
@@ -1871,7 +2022,7 @@ export function JailModal({
             Pelanggaran: <strong className="text-white">{crimeTitle}</strong>
           </div>
           <div className="py-3 px-4 rounded-xl bg-slate-900 border border-white/10">
-            <div className="text-[11px] text-slate-400">Denda Disiplin Telah Dipotong</div>
+            <div className="text-[11px] text-slate-400">Denda Tertangkap (Rp 15.000 – Rp 50.000)</div>
             <div className="font-mono text-xl font-extrabold text-red-400">
               -{formatRupiah(fineAmount)}
             </div>
@@ -2199,8 +2350,9 @@ interface ActivityModalProps {
   spot: ActivitySpot;
   profile: CharacterProfile;
   busy: boolean;
+  fitnessTotal?: number;
   onFinishFishing: (fish: FishCatchDef) => Promise<void>;
-  onFinishSport: (sport: SportActivityDef) => Promise<void>;
+  onFinishSport: (sport: SportActivityDef, perf: SportPerformance) => Promise<void>;
   onClose: () => void;
 }
 
@@ -2208,6 +2360,7 @@ export function ActivityModal({
   spot,
   profile,
   busy,
+  fitnessTotal = 0,
   onFinishFishing,
   onFinishSport,
   onClose,
@@ -2215,22 +2368,17 @@ export function ActivityModal({
   const [casting, setCasting] = useState(false);
   const [lastCatch, setLastCatch] = useState<FishCatchDef | null>(null);
   const [activeSportId, setActiveSportId] = useState<string | null>(null);
-  const [sportSecsLeft, setSportSecsLeft] = useState(0);
+  const [sportResult, setSportResult] = useState<{ sport: SportActivityDef; perf: SportPerformance } | null>(null);
 
-  useEffect(() => {
-    if (!activeSportId || sportSecsLeft <= 0) return;
-    const t = window.setTimeout(() => setSportSecsLeft((s) => Math.max(0, s - 1)), 1000);
-    return () => clearTimeout(t);
-  }, [activeSportId, sportSecsLeft]);
+  const activeSport = activeSportId
+    ? SPORT_ACTIVITIES.find((s) => s.id === activeSportId) || null
+    : null;
 
-  useEffect(() => {
-    if (!activeSportId || sportSecsLeft > 0) return;
-    const sport = SPORT_ACTIVITIES.find((s) => s.id === activeSportId);
+  const handleCompleteSport = async (sport: SportActivityDef, perf: SportPerformance) => {
     setActiveSportId(null);
-    if (sport) {
-      onFinishSport(sport);
-    }
-  }, [activeSportId, sportSecsLeft, onFinishSport]);
+    setSportResult({ sport, perf });
+    await onFinishSport(sport, perf);
+  };
 
   const handleCastLine = () => {
     if (casting || busy) return;
@@ -2265,9 +2413,11 @@ export function ActivityModal({
             )}
             <div className="min-w-0">
               <h2 className="font-display text-xl sm:text-2xl font-bold tracking-wide text-white truncate">
-                {spot.name}
+                {activeSport ? activeSport.name : spot.name}
               </h2>
-              <p className="text-[11px] text-slate-400 truncate">{spot.subtitle}</p>
+              <p className="text-[11px] text-slate-400 truncate">
+                {activeSport ? activeSport.miniGameLabel : spot.subtitle}
+              </p>
             </div>
           </div>
           <button
@@ -2281,13 +2431,18 @@ export function ActivityModal({
         </div>
 
         <div className="flex-1 min-h-0 mobile-scroll chat-scroll p-4 sm:p-5 space-y-4">
-          <div className="flex items-center justify-between text-xs text-slate-300 bg-slate-950/75 border border-white/10 rounded-xl px-3.5 py-2.5">
+          <div className="flex items-center justify-between text-xs text-slate-300 bg-slate-950/75 border border-white/10 rounded-xl px-3.5 py-2.5 tabular-nums">
             <span>
               Saldo: <strong className="font-mono text-amber-400">{formatRupiah(profile.cash)}</strong>
             </span>
-            <span className="inline-flex items-center gap-1 font-mono">
-              <Zap className="w-3.5 h-3.5 text-yellow-400" />
-              Energi {profile.energy}%
+            <span className="inline-flex items-center gap-3 font-mono">
+              {spot.kind === 'sport' && (
+                <span className="text-sky-300">Fit {fitnessTotal}</span>
+              )}
+              <span className="inline-flex items-center gap-1">
+                <Zap className="w-3.5 h-3.5 text-yellow-400" />
+                Energi {profile.energy}%
+              </span>
             </span>
           </div>
 
@@ -2337,42 +2492,76 @@ export function ActivityModal({
                 </div>
               </div>
             </div>
+          ) : sportResult ? (
+            <SportResultView
+              sport={sportResult.sport}
+              result={sportResult.perf}
+              fitnessTotal={fitnessTotal}
+              onPlayAgain={() => {
+                const retryId = sportResult.sport.id;
+                setSportResult(null);
+                setActiveSportId(retryId);
+              }}
+              onPickOther={() => setSportResult(null)}
+              onClose={onClose}
+            />
+          ) : activeSport ? (
+            activeSport.gameType === 'jogging' ? (
+              <JoggingMiniGame
+                sport={activeSport}
+                onComplete={(perf) => handleCompleteSport(activeSport, perf)}
+                onCancel={() => setActiveSportId(null)}
+              />
+            ) : activeSport.gameType === 'pushup' ? (
+              <PushupMiniGame
+                sport={activeSport}
+                onComplete={(perf) => handleCompleteSport(activeSport, perf)}
+                onCancel={() => setActiveSportId(null)}
+              />
+            ) : (
+              <RallyMiniGame
+                sport={activeSport}
+                onComplete={(perf) => handleCompleteSport(activeSport, perf)}
+                onCancel={() => setActiveSportId(null)}
+              />
+            )
           ) : (
             <div className="space-y-2.5">
-              {SPORT_ACTIVITIES.map((s) => {
-                const isRunning = activeSportId === s.id;
-                return (
-                  <div
-                    key={s.id}
-                    className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                      isRunning
-                        ? 'bg-emerald-950/45 border-emerald-400'
-                        : 'bg-slate-950/75 border-white/10'
-                    }`}
-                  >
-                    <div className="space-y-0.5 min-w-0">
-                      <div className="font-bold text-sm text-white">{s.name}</div>
-                      <p className="text-[11px] text-slate-400">{s.subtitle}</p>
-                      <div className="pt-1 flex flex-wrap items-center gap-2.5 text-[11px] font-mono">
-                        <span className="text-emerald-300 font-semibold">Energi +{s.energyGain}%</span>
-                        <span className="text-sky-300">Stamina Pulih</span>
-                        <span className="text-amber-300">+{formatRupiah(s.cashBonus)}</span>
-                      </div>
+              <div className="text-xs text-slate-400">
+                Pilih 1 olahraga untuk memainkan mini-game singkat &amp; memulihkan energi/kesehatan.
+              </div>
+              {SPORT_ACTIVITIES.map((s) => (
+                <div
+                  key={s.id}
+                  className="p-3.5 rounded-xl border bg-slate-950/75 border-white/10 hover:border-emerald-400/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors"
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="font-bold text-sm text-white">
+                      {s.name}{' '}
+                      <span className="text-[11px] font-normal text-emerald-300">
+                        · {s.miniGameLabel}
+                      </span>
                     </div>
-                    <button
-                      type="button"
-                      disabled={Boolean(activeSportId) || busy}
-                      onClick={() => {
-                        setActiveSportId(s.id);
-                        setSportSecsLeft(s.durationSec);
-                      }}
-                      className="w-full sm:w-auto px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-700 disabled:text-slate-300 text-slate-950 text-xs font-extrabold shrink-0 transition-colors"
-                    >
-                      {isRunning ? `Berlangsung ${sportSecsLeft}d...` : 'Mulai'}
-                    </button>
+                    <p className="text-[11px] text-slate-400">{s.subtitle}</p>
+                    <div className="pt-1 flex flex-wrap items-center gap-2.5 text-[11px] font-mono tabular-nums">
+                      <span className="text-emerald-300 font-semibold">Energi +{s.energyGain}%</span>
+                      <span className="text-rose-300">Sehat +{s.healthBoost}%</span>
+                      <span className="text-amber-300">+{formatRupiah(s.cashBonus)}</span>
+                    </div>
                   </div>
-                );
-              })}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setSportResult(null);
+                      setActiveSportId(s.id);
+                    }}
+                    className="w-full sm:w-auto px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-700 disabled:text-slate-300 text-slate-950 text-xs font-extrabold shrink-0 transition-colors"
+                  >
+                    Main
+                  </button>
+                </div>
+              ))}
             </div>
           )}
         </div>

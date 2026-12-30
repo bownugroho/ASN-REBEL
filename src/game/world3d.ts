@@ -29,6 +29,8 @@ import { createCrowdSimulation, type CrowdSimulationSystem } from './crowdSystem
 import type { CharacterAnimator } from './characterAnimator';
 import {
   createMallInterior,
+  MALL_HALF_D,
+  MALL_HALF_W,
   MALL_INTERIOR_ORIGIN,
   MALL_SPAWN_POS,
   MALL_VENDORS,
@@ -38,6 +40,8 @@ import {
 import {
   createMppInterior,
   MPP_COUNTERS,
+  MPP_HALF_D,
+  MPP_HALF_W,
   MPP_INTERIOR_ORIGIN,
   MPP_SPAWN_POS,
   type MppCounterDef,
@@ -45,12 +49,33 @@ import {
 } from './mppInterior';
 import {
   createOfficeInterior,
+  OFFICE_HALF_D,
+  OFFICE_HALF_W,
   OFFICE_INTERIOR_ORIGIN,
   OFFICE_SPAWN_POS,
   type OfficeCoworkerDef,
   type OfficeInteriorSystem,
   type WorkplaceInteriorId,
 } from './officeInterior';
+import {
+  createMinimarketInterior,
+  MINIMARKET_HALF_D,
+  MINIMARKET_HALF_W,
+  MINIMARKET_INTERIOR_ORIGIN,
+  MINIMARKET_SPAWN_POS,
+  MINIMARKET_WALL_H,
+  type MinimarketBrandId,
+  type MinimarketInteriorSystem,
+} from './minimarketInterior';
+import {
+  createMasjidInterior,
+  MASJID_HALF_D,
+  MASJID_HALF_W,
+  MASJID_INTERIOR_ORIGIN,
+  MASJID_SPAWN_POS,
+  MASJID_WALL_H,
+  type MasjidInteriorSystem,
+} from './masjidInterior';
 import {
   ACTIVITY_SPOTS,
   BEACH_ZONE,
@@ -85,9 +110,17 @@ import {
   TREES,
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  GYM_SPOTS,
+  HIDDEN_SPA_SPOT,
+  HOSPITAL_SPOTS,
+  KARAOKE_SPOTS,
+  MASJID_ENTRANCES,
+  MINIMARKET_ENTRANCES,
   type ActivitySpot,
   type BuildingRect,
   type HidingSpot,
+  type LandmarkEntranceSpot,
+  type MinimarketEntranceDef,
   type NpcSpawn,
 } from '../shared/indramayuMap';
 import {
@@ -110,6 +143,10 @@ import {
   VEHICLE_SPECS,
   type VehicleKind,
   type WorldEventState,
+  formatRupiah,
+  type OwnedPropertyRecord,
+  PROPERTY_LISTINGS,
+  type PropertyDef,
 } from '../shared/types';
 import { createCharacterLabelSprite, createLowPolyCharacterRig } from './characterRig3d';
 import { gameAudio } from '../lib/audio';
@@ -162,7 +199,20 @@ export interface InteractionHint {
     | 'office_exit'
     | 'office_coworker'
     | 'office_attendance'
-    | 'remote_player';
+    | 'remote_player'
+    | 'street_thief'
+    | 'minimarket_enter'
+    | 'minimarket_exit'
+    | 'minimarket_cashier'
+    | 'masjid_enter'
+    | 'masjid_exit'
+    | 'masjid_wudhu'
+    | 'masjid_sholat'
+    | 'property'
+    | 'hospital'
+    | 'gym'
+    | 'karaoke'
+    | 'hidden_spa';
   label: string;
   vehicleId?: string;
   shopId?: ShopId;
@@ -175,11 +225,29 @@ export interface InteractionHint {
   workplaceId?: WorkplaceInteriorId | 'mpp';
   coworkerId?: string;
   remoteClientId?: string;
+  propertyId?: string;
+  venueId?: string;
+}
+
+export interface StreetEventSnapshot {
+  active: boolean;
+  thiefX: number;
+  thiefY: number;
+  label: string;
 }
 
 interface SpeechBubbleEntry {
   key: string;
-  targetType: 'local' | 'remote' | 'npc' | 'mall_vendor' | 'mpp_officer' | 'office_coworker' | 'police';
+  targetType:
+    | 'local'
+    | 'remote'
+    | 'npc'
+    | 'mall_vendor'
+    | 'mpp_officer'
+    | 'office_coworker'
+    | 'police'
+    | 'street_thief'
+    | 'street_police';
   targetId?: string;
   text: string;
   bornAt: number;
@@ -279,6 +347,16 @@ export interface EngineCallbacks {
   onOpenBankBri?: () => void;
   onOpenFishMarket?: () => void;
   onPoliceEscapeProgress?: (secLeft: number | null) => void;
+  onCatchThief?: (rewardCash: number, rewardXp: number, rewardRebel: number) => void;
+  onStreetEventChange?: (ev: StreetEventSnapshot | null) => void;
+  onMinimarketTransition?: (entering: boolean, brand?: MinimarketBrandId, name?: string) => void;
+  onMasjidTransition?: (entering: boolean, name?: string) => void;
+  onMasjidWudhu?: () => void;
+  onMasjidSholat?: () => void;
+  onOpenProperty?: (propertyId: string) => void;
+  onOpenHospital?: (hospitalId: string) => void;
+  onOpenKaraoke?: (karaokeId: string) => void;
+  onOpenHiddenVenue?: () => void;
 }
 
 export class Indramayu3DEngine {
@@ -292,6 +370,10 @@ export class Indramayu3DEngine {
   private camera: THREE.PerspectiveCamera;
   private sunLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
+  private interiorAmbient: THREE.AmbientLight;
+  private interiorLight: THREE.PointLight;
+  private interiorFillLightA: THREE.PointLight;
+  private interiorFillLightB: THREE.PointLight;
   private fog: THREE.FogExp2;
 
   private frameId = 0;
@@ -342,6 +424,31 @@ export class Indramayu3DEngine {
   private officeZ = OFFICE_SPAWN_POS.z;
   private officeAngle = OFFICE_SPAWN_POS.angle;
   private savedOfficeOutdoorPos = { x: 1470, y: 1125, angle: 0 };
+
+  // Enterable Minimarket Interior (Alfamart / Indomaret / Vantiara)
+  private minimarketInterior: MinimarketInteriorSystem | null = null;
+  private insideMinimarket = false;
+  private activeMinimarketBrand: MinimarketBrandId = 'alfamart';
+  private activeMinimarketName = 'Alfamart';
+  private miniX = MINIMARKET_SPAWN_POS.x;
+  private miniZ = MINIMARKET_SPAWN_POS.z;
+  private miniAngle = MINIMARKET_SPAWN_POS.angle;
+  private savedMiniOutdoorPos = { x: 330, y: 1094, angle: 0 };
+
+  // Enterable Masjid Interior (Masjid Agung & Islamic Centre)
+  private masjidInterior: MasjidInteriorSystem | null = null;
+  private insideMasjid = false;
+  private activeMasjidName = 'Masjid Agung Indramayu';
+  private masjidX = MASJID_SPAWN_POS.x;
+  private masjidZ = MASJID_SPAWN_POS.z;
+  private masjidAngle = MASJID_SPAWN_POS.angle;
+  private savedMasjidOutdoorPos = { x: 1126, y: 1370, angle: 0 };
+  private prayerAnimTimer = 0;
+
+  // Real Estate Plots (Tanah Kavling & Rumah Jadi) with dynamic DIJUAL/owner signboards
+  private propertySignMats = new Map<string, THREE.MeshBasicMaterial>();
+  private propertyOwners: Record<string, OwnedPropertyRecord> = {};
+
   private lastEscapeEmitAt = 0;
   private lastEscapeSec: number | null = null;
 
@@ -392,6 +499,35 @@ export class Indramayu3DEngine {
   private bustedCooldown = 0;
   private policeReactionTimer = 0;
   private policeEscapeTimer = 0;
+  private minimapZoom: 1 | 2 = 1;
+  private streetEvent: {
+    thief: {
+      rig: CharacterRig;
+      x: number;
+      y: number;
+      angle: number;
+      speed: number;
+    };
+    officers: Array<{
+      rig: CharacterRig;
+      beaconL: THREE.Mesh;
+      beaconR: THREE.Mesh;
+      x: number;
+      y: number;
+      angle: number;
+      speed: number;
+      offsetLag: number;
+      phase: number;
+    }>;
+    axis: 'h' | 'v';
+    dir: 1 | -1;
+    startedAt: number;
+    maxDurationMs: number;
+    lastBubbleAt: number;
+    bubbleStep: number;
+    lastSnapAt: number;
+  } | null = null;
+  private nextStreetEventAt = 0;
   private bubbleOverlayEl: HTMLDivElement | null = null;
   private bubblePool: HTMLDivElement[] = [];
   private speechBubbles: SpeechBubbleEntry[] = [];
@@ -601,6 +737,23 @@ export class Indramayu3DEngine {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
+    // Reusable balanced indoor lighting rig (switched ON only inside interiors; zero outdoor cost)
+    this.interiorAmbient = new THREE.AmbientLight(0xffffff, 0);
+    this.interiorAmbient.visible = false;
+    this.scene.add(this.interiorAmbient);
+
+    this.interiorLight = new THREE.PointLight(0xfffaf0, 0, 18, 1.2);
+    this.interiorLight.visible = false;
+    this.scene.add(this.interiorLight);
+
+    this.interiorFillLightA = new THREE.PointLight(0xfffaf0, 0, 18, 1.2);
+    this.interiorFillLightA.visible = false;
+    this.scene.add(this.interiorFillLightA);
+
+    this.interiorFillLightB = new THREE.PointLight(0xfffaf0, 0, 18, 1.2);
+    this.interiorFillLightB.visible = false;
+    this.scene.add(this.interiorFillLightB);
+
     // Build static Indramayu 3D world
     this.buildWorld();
     this.buildClouds();
@@ -617,10 +770,13 @@ export class Indramayu3DEngine {
     // Ambient sunlit dust motes, drifting tropical leaves & road debris puffs
     this.particles = createAtmosphericParticles(this.scene, this.isSoftwareGl);
 
-    // Explorable lightweight Indonesian Mall, MPP & shared Workplace/Office interiors hidden beneath the map
+    // Explorable lightweight Indonesian Mall, MPP, Office, Minimarket & Masjid interiors hidden beneath the map
     this.mallInterior = createMallInterior(this.scene, this.isSoftwareGl);
     this.mppInterior = createMppInterior(this.scene, this.isSoftwareGl);
     this.officeInterior = createOfficeInterior(this.scene, this.isSoftwareGl);
+    this.minimarketInterior = createMinimarketInterior(this.scene, this.isSoftwareGl);
+    this.masjidInterior = createMasjidInterior(this.scene, this.isSoftwareGl);
+    this.buildPropertyPlots();
 
     // Post-processing composer (GPU only): Selective Bloom + ACES OutputPass (fallback to direct render if unsupported)
     if (!this.isSoftwareGl) {
@@ -2018,40 +2174,52 @@ export class Indramayu3DEngine {
         const tx = wx(t.x);
         const tz = wz(t.y);
         const rad = t.r * SCALE;
+        const seed = (i * 1.37 + t.x * 0.013 + t.y * 0.017) % 1;
+        const hScale = 0.84 + Math.abs(Math.sin(i * 4.73)) * 0.44;
+        const tiltX = Math.sin(i * 2.91) * 0.075;
+        const tiltZ = Math.cos(i * 3.47) * 0.075;
+        const yaw = ((i * 2.39996) % (Math.PI * 2));
+        const crownWobble = 0.88 + Math.abs(Math.cos(i * 5.13)) * 0.28;
 
         _mDummy.position.set(tx, 0.045, tz);
-        _mDummy.rotation.set(-Math.PI / 2, 0, 0);
-        _mDummy.scale.set(rad * 1.15, rad * 1.1, 1);
+        _mDummy.rotation.set(-Math.PI / 2, 0, yaw);
+        _mDummy.scale.set(rad * (1.08 + seed * 0.2), rad * (1.02 + seed * 0.22), 1);
         _mDummy.updateMatrix();
         tShadowInst.setMatrixAt(i, _mDummy.matrix);
 
-        _mDummy.position.set(tx, 1.3, tz);
-        _mDummy.rotation.set(0, 0, 0);
-        _mDummy.scale.set(1, 1, 1);
+        _mDummy.position.set(tx, 1.3 * hScale, tz);
+        _mDummy.rotation.set(tiltX, yaw, tiltZ);
+        _mDummy.scale.set(0.92 + seed * 0.2, hScale, 0.92 + seed * 0.2);
         _mDummy.updateMatrix();
         tTrunkInst.setMatrixAt(i, _mDummy.matrix);
 
-        _mDummy.position.set(tx, 3.2, tz);
-        _mDummy.scale.set(rad, rad, rad);
+        const swayX = tiltZ * 2.6 * hScale;
+        const swayZ = -tiltX * 2.6 * hScale;
+        _mDummy.position.set(tx + swayX, 3.1 * hScale, tz + swayZ);
+        _mDummy.rotation.set(tiltX * 0.6, yaw, tiltZ * 0.6);
+        _mDummy.scale.set(rad * crownWobble, rad * (0.9 + seed * 0.25), rad * (1.05 - seed * 0.14));
         _mDummy.updateMatrix();
         tLeaf1Inst.setMatrixAt(i, _mDummy.matrix);
 
-        _mDummy.position.set(tx + 0.5, 4.15, tz + 0.3);
-        _mDummy.scale.set(rad, rad, rad);
+        _mDummy.position.set(tx + swayX + Math.cos(yaw) * 0.55, 4.05 * hScale, tz + swayZ + Math.sin(yaw) * 0.45);
+        _mDummy.rotation.set(0, yaw * 1.3, 0);
+        _mDummy.scale.set(rad * (0.85 + seed * 0.26), rad * 0.95, rad * (0.9 + (1 - seed) * 0.2));
         _mDummy.updateMatrix();
         tLeaf2Inst.setMatrixAt(i, _mDummy.matrix);
 
-        _mDummy.position.set(tx - 0.35, 4.4, tz - 0.2);
-        _mDummy.scale.set(rad, rad, rad);
+        _mDummy.position.set(tx + swayX - Math.sin(yaw) * 0.42, 4.35 * hScale, tz + swayZ + Math.cos(yaw) * 0.35);
+        _mDummy.rotation.set(0, -yaw, 0);
+        _mDummy.scale.set(rad * (0.82 + (1 - seed) * 0.3), rad * 0.88, rad * crownWobble);
         _mDummy.updateMatrix();
         tLeaf3Inst.setMatrixAt(i, _mDummy.matrix);
 
         if (t.hasMangoes) {
-          _mDummy.position.set(tx + rad * 0.65, 2.7, tz + 0.4);
+          _mDummy.position.set(tx + swayX + rad * 0.62, 2.65 * hScale, tz + swayZ + 0.36);
+          _mDummy.rotation.set(0, yaw, 0);
           _mDummy.scale.set(1, 1, 1);
           _mDummy.updateMatrix();
           mangoMatrices.push(_mDummy.matrix.clone());
-          _mDummy.position.set(tx - rad * 0.55, 2.9, tz - 0.4);
+          _mDummy.position.set(tx + swayX - rad * 0.52, 2.85 * hScale, tz + swayZ - 0.38);
           _mDummy.updateMatrix();
           mangoMatrices.push(_mDummy.matrix.clone());
         }
@@ -2095,9 +2263,12 @@ export class Indramayu3DEngine {
       };
 
       this.autoLampSpots.forEach((lp, i) => {
+        const sH = 0.94 + Math.abs(Math.sin(i * 3.17)) * 0.12;
+        const yawJit = Math.sin(i * 5.91) * 0.04;
+        const tilt = Math.cos(i * 4.13) * 0.018;
         parentDummy.position.set(wx(lp.x), 0.22, wz(lp.y));
-        parentDummy.rotation.set(0, lp.rotY, 0);
-        parentDummy.scale.set(1, 1, 1);
+        parentDummy.rotation.set(tilt, lp.rotY + yawJit, tilt * 0.5);
+        parentDummy.scale.set(1, sH, 1);
         parentDummy.updateMatrix();
         setPart(lpShad, i, 0, 0.045, 0, -Math.PI / 2, 0.65, 0.65, 1);
         setPart(lpPlinth, i, 0, 0.22, 0);
@@ -2142,6 +2313,234 @@ export class Indramayu3DEngine {
     this.buildRailwayAndTrain();
     this.buildHidingSpots();
     this.buildActivitySpots();
+    this.buildNaturalStreetProps(validTrees);
+  }
+
+  /**
+   * Instanced organic street details: sidewalk crack weeds/grass tufts, fallen dry leaves,
+   * municipal trash bins, and concrete utility poles connected by gently sagging overhead wires.
+   * Uses THREE.InstancedMesh + 1 merged LineSegments so draw calls stay ultra-low (60 FPS).
+   */
+  private buildNaturalStreetProps(validTrees: Array<{ x: number; y: number; r: number }>): void {
+    const hash = (n: number) => {
+      const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+      return s - Math.floor(s);
+    };
+    const _mDummy = new THREE.Object3D();
+
+    const weedMats: THREE.Matrix4[] = [];
+    const weedCols: THREE.Color[] = [];
+    const leafMats: THREE.Matrix4[] = [];
+    const leafCols: THREE.Color[] = [];
+    const binMats: THREE.Matrix4[] = [];
+    const binCols: THREE.Color[] = [];
+    const poleMats: THREE.Matrix4[] = [];
+    const armMats: THREE.Matrix4[] = [];
+    const wireVerts: number[] = [];
+
+    const weedPalette = ['#4d7c3f', '#5d8a42', '#3f6b36', '#6b8e3e'];
+    const leafPalette = ['#9a6b32', '#b07d3a', '#7c5328', '#c48f3d'];
+    const binPalette = ['#15803d', '#0369a1', '#475569'];
+
+    // 1) Fallen dry leaves scattered naturally around tree canopies & curbs
+    for (let i = 0; i < validTrees.length; i++) {
+      const t = validTrees[i];
+      const count = 4 + Math.floor(hash(i * 19) * 4);
+      for (let j = 0; j < count; j++) {
+        const ang = hash(i * 31 + j * 7) * Math.PI * 2;
+        const dist = (t.r * 0.45 + hash(i * 13 + j * 11) * t.r * 1.15) * SCALE;
+        _mDummy.position.set(wx(t.x) + Math.cos(ang) * dist, 0.04, wz(t.y) + Math.sin(ang) * dist);
+        _mDummy.rotation.set(-Math.PI / 2, 0, hash(i * 7 + j * 23) * Math.PI * 2);
+        const sc = 0.75 + hash(i * 29 + j) * 0.8;
+        _mDummy.scale.set(sc * 1.4, sc, 1);
+        _mDummy.updateMatrix();
+        leafMats.push(_mDummy.matrix.clone());
+        leafCols.push(new THREE.Color(leafPalette[(i + j) % leafPalette.length]));
+      }
+    }
+
+    // 2) Sidewalk crack weeds, roadside trash bins & utility poles with sagging overhead wires
+    const POLE_H = 6.2;
+    const poleSpanMin = 420;
+    for (let rIdx = 0; rIdx < ROADS.length; rIdx++) {
+      const r = ROADS[rIdx];
+      const isH = r.orientation === 'h';
+      const len = isH ? r.w : r.h;
+
+      // Sidewalk crack grass tufts / weeds + occasional roadside trash bins
+      const weedSteps = Math.max(2, Math.floor(len / 190));
+      for (let s = 0; s < weedSteps; s++) {
+        const t = (s + 0.25 + hash(rIdx * 17 + s * 3) * 0.5) / weedSteps;
+        const side = hash(rIdx * 43 + s * 11) > 0.5 ? 1 : -1;
+        const wxCoord = isH ? r.x + r.w * t : r.x + (side > 0 ? r.w + 9 + hash(s) * 4 : -9 - hash(s) * 4);
+        const wyCoord = isH ? r.y + (side > 0 ? r.h + 9 + hash(s) * 4 : -9 - hash(s) * 4) : r.y + r.h * t;
+        if (isOnBridge(wxCoord, wyCoord, 16) || isOnRoad(wxCoord, wyCoord, 2) || isInsideBuilding(wxCoord, wyCoord, 6)) {
+          continue;
+        }
+        const px = wx(wxCoord);
+        const pz = wz(wyCoord);
+
+        // Two crossed grass blades per tuft via instanced transform
+        const tuftH = 0.22 + hash(rIdx * 7 + s * 19) * 0.24;
+        const baseYaw = hash(rIdx * 5 + s * 29) * Math.PI * 2;
+        const col = new THREE.Color(weedPalette[(rIdx + s) % weedPalette.length]);
+        for (let b = 0; b < 2; b++) {
+          _mDummy.position.set(px, 0.22 + tuftH * 0.36, pz);
+          _mDummy.rotation.set(hash(s + b) * 0.16 - 0.08, baseYaw + b * (Math.PI / 2), hash(rIdx + b) * 0.18 - 0.09);
+          _mDummy.scale.set(0.32 + hash(s * 13) * 0.2, tuftH, 1);
+          _mDummy.updateMatrix();
+          weedMats.push(_mDummy.matrix.clone());
+          weedCols.push(col);
+        }
+
+        // Occasional municipal trash bin along sidewalks
+        if (s % 4 === 2 && hash(rIdx * 37 + s) > 0.42) {
+          const bx = isH ? wxCoord : r.x + (side > 0 ? r.w + 15 : -15);
+          const by = isH ? r.y + (side > 0 ? r.h + 15 : -15) : wyCoord;
+          if (!isOnRoad(bx, by, 4) && !isInsideBuilding(bx, by, 8)) {
+            _mDummy.position.set(wx(bx), 0.22 + 0.42, wz(by));
+            _mDummy.rotation.set(0, hash(rIdx + s) * Math.PI * 2, 0);
+            _mDummy.scale.set(1, 0.92 + hash(s * 3) * 0.18, 1);
+            _mDummy.updateMatrix();
+            binMats.push(_mDummy.matrix.clone());
+            binCols.push(new THREE.Color(binPalette[(rIdx + s) % binPalette.length]));
+          }
+        }
+      }
+
+      // Utility poles & gentle sagging overhead wires along major straight road segments
+      if (len >= poleSpanMin) {
+        const poleCount = Math.min(7, Math.max(2, Math.floor(len / 460)));
+        const side = rIdx % 2 === 0 ? 1 : -1;
+        const pts: Array<{ x: number; z: number }> = [];
+        for (let p = 0; p < poleCount; p++) {
+          const t = (p + 0.3) / (poleCount - 0.4);
+          const cx = isH ? r.x + r.w * Math.min(0.95, t) : r.x + (side > 0 ? r.w + 14 : -14);
+          const cy = isH ? r.y + (side > 0 ? r.h + 14 : -14) : r.y + r.h * Math.min(0.95, t);
+          if (isOnBridge(cx, cy, 24) || isOnRoad(cx, cy, 3) || isInsideBuilding(cx, cy, 8)) {
+            continue;
+          }
+          const px = wx(cx);
+          const pz = wz(cy);
+          const tilt = (hash(rIdx * 19 + p * 7) - 0.5) * 0.035;
+          _mDummy.position.set(px, 0.22 + POLE_H / 2, pz);
+          _mDummy.rotation.set(tilt, isH ? 0 : Math.PI / 2, tilt * 0.6);
+          _mDummy.scale.set(1, 1, 1);
+          _mDummy.updateMatrix();
+          poleMats.push(_mDummy.matrix.clone());
+
+          _mDummy.position.set(px, 0.22 + POLE_H - 0.45, pz);
+          _mDummy.rotation.set(0, isH ? 0 : Math.PI / 2, 0);
+          _mDummy.scale.set(1, 1, 1);
+          _mDummy.updateMatrix();
+          armMats.push(_mDummy.matrix.clone());
+
+          pts.push({ x: px, z: pz });
+        }
+
+        // Connect adjacent poles with 2 gently sagging catenary wire lines (1 merged LineSegments draw call)
+        const wireSegs = 6;
+        const wireY = 0.22 + POLE_H - 0.4;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const a = pts[i];
+          const b = pts[i + 1];
+          const span = Math.hypot(b.x - a.x, b.z - a.z);
+          if (span < 6 || span > 56) continue;
+          const sag = Math.min(1.45, span * 0.028);
+          for (const wOff of [-0.55, 0.55]) {
+            const ox = isH ? 0 : wOff;
+            const oz = isH ? wOff : 0;
+            for (let k = 0; k < wireSegs; k++) {
+              const t0 = k / wireSegs;
+              const t1 = (k + 1) / wireSegs;
+              const s0 = 4 * t0 * (1 - t0) * sag;
+              const s1 = 4 * t1 * (1 - t1) * sag;
+              wireVerts.push(
+                THREE.MathUtils.lerp(a.x, b.x, t0) + ox, wireY - s0, THREE.MathUtils.lerp(a.z, b.z, t0) + oz,
+                THREE.MathUtils.lerp(a.x, b.x, t1) + ox, wireY - s1, THREE.MathUtils.lerp(a.z, b.z, t1) + oz
+              );
+            }
+          }
+        }
+      }
+    }
+
+    if (leafMats.length > 0) {
+      const leafGeo = new THREE.PlaneGeometry(0.24, 0.14);
+      const leafMat = new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide });
+      const im = new THREE.InstancedMesh(leafGeo, leafMat, leafMats.length);
+      leafMats.forEach((m, i) => {
+        im.setMatrixAt(i, m);
+        im.setColorAt(i, leafCols[i]);
+      });
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.computeBoundingSphere();
+      this.scene.add(im);
+    }
+
+    if (weedMats.length > 0) {
+      const weedGeo = new THREE.ConeGeometry(0.32, 0.85, 3);
+      const weedMat = new THREE.MeshStandardMaterial({
+        color: '#ffffff',
+        roughness: 0.9,
+        metalness: 0.0,
+        side: THREE.DoubleSide,
+      });
+      const im = new THREE.InstancedMesh(weedGeo, weedMat, weedMats.length);
+      weedMats.forEach((m, i) => {
+        im.setMatrixAt(i, m);
+        im.setColorAt(i, weedCols[i]);
+      });
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.computeBoundingSphere();
+      this.scene.add(im);
+    }
+
+    if (binMats.length > 0) {
+      const binGeo = new THREE.CylinderGeometry(0.28, 0.23, 0.84, 8);
+      const binMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.68, metalness: 0.1 });
+      const im = new THREE.InstancedMesh(binGeo, binMat, binMats.length);
+      binMats.forEach((m, i) => {
+        im.setMatrixAt(i, m);
+        im.setColorAt(i, binCols[i]);
+      });
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.computeBoundingSphere();
+      this.scene.add(im);
+    }
+
+    if (poleMats.length > 0) {
+      const concMat = new THREE.MeshStandardMaterial({ color: '#7b8088', roughness: 0.92, metalness: 0.05 });
+      const poleInst = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(0.11, 0.16, POLE_H, 6),
+        concMat,
+        poleMats.length
+      );
+      const armInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.12, 1.55), concMat, armMats.length);
+      poleMats.forEach((m, i) => poleInst.setMatrixAt(i, m));
+      armMats.forEach((m, i) => armInst.setMatrixAt(i, m));
+      poleInst.instanceMatrix.needsUpdate = true;
+      armInst.instanceMatrix.needsUpdate = true;
+      poleInst.computeBoundingSphere();
+      armInst.computeBoundingSphere();
+      this.scene.add(poleInst, armInst);
+    }
+
+    if (wireVerts.length > 0) {
+      const wireGeo = new THREE.BufferGeometry();
+      wireGeo.setAttribute('position', new THREE.Float32BufferAttribute(wireVerts, 3));
+      const wireMat = new THREE.LineBasicMaterial({
+        color: '#1e242b',
+        transparent: true,
+        opacity: 0.72,
+      });
+      const wires = new THREE.LineSegments(wireGeo, wireMat);
+      wires.frustumCulled = false;
+      this.scene.add(wires);
+    }
   }
 
   private buildKarangsongBeach(): void {
@@ -2991,11 +3390,12 @@ export class Indramayu3DEngine {
     this.riotGroup.visible = ev.kind === 'kerusuhan';
     this.festivalRing.visible = ev.kind === 'festival_mangga';
     this.raziaGroup.visible = ev.kind === 'razia';
+    const indoors = this.isInsideAnyInterior();
     if (this.rainLines) {
-      this.rainLines.visible = ev.kind === 'banjir_rob' && this.graphicsQuality !== 'low' && !this.insideMall && !this.insideMpp && !this.insideOffice;
+      this.rainLines.visible = ev.kind === 'banjir_rob' && this.graphicsQuality !== 'low' && !indoors;
     }
     if (this.rainRipples) {
-      this.rainRipples.mesh.visible = ev.kind === 'banjir_rob' && this.graphicsQuality !== 'low' && !this.insideMall && !this.insideMpp && !this.insideOffice;
+      this.rainRipples.mesh.visible = ev.kind === 'banjir_rob' && this.graphicsQuality !== 'low' && !indoors;
     }
     this.applyLighting();
   }
@@ -3007,6 +3407,10 @@ export class Indramayu3DEngine {
 
   public setAttendanceMode(mode: 'none' | 'in' | 'out'): void {
     this.attendanceMode = mode;
+  }
+
+  public setMinimapZoom(zoom: 1 | 2): void {
+    this.minimapZoom = zoom;
   }
 
   public setWaypoint(wp: { x: number; y: number; label: string } | null): void {
@@ -3120,57 +3524,93 @@ export class Indramayu3DEngine {
       }
 
       g.position.set(wx(rs.x), 0, wz(rs.y));
-      g.rotation.y = rs.angle;
+      g.rotation.y = rs.angle + Math.sin(rs.x * 0.13 + rs.y * 0.09) * 0.045;
+      const signScale = 0.94 + Math.abs(Math.cos(rs.x * 0.07)) * 0.1;
+      g.scale.set(signScale, signScale, signScale);
       this.scene.add(g);
     }
   }
 
   private buildWaypointVisuals(): void {
-    // Tall glowing cyan GPS pillar & pulsing ground ring
+    // Minimalist subtle destination ground ring & slim fade pillar
     const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.9, 1.6, 28, 14, 1, true),
+      new THREE.CylinderGeometry(0.18, 0.45, 7.5, 10, 1, true),
       new THREE.MeshBasicMaterial({
-        color: '#22d3ee',
+        color: '#38bdf8',
         transparent: true,
-        opacity: 0.35,
+        opacity: 0.22,
         side: THREE.DoubleSide,
         depthWrite: false,
       })
     );
-    beam.position.y = 14;
+    beam.position.y = 3.75;
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(1.9, 2.75, 24),
+      new THREE.RingGeometry(1.35, 1.72, 24),
       new THREE.MeshBasicMaterial({
-        color: '#22d3ee',
+        color: '#38bdf8',
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.78,
         depthWrite: false,
       })
     );
     ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.22;
+    ring.position.y = 0.2;
     this.waypointBeaconGroup.add(beam, ring);
     this.waypointBeaconGroup.visible = false;
     this.scene.add(this.waypointBeaconGroup);
 
-    // Floating directional GPS arrow ahead of player
-    const cone = new THREE.Mesh(
-      new THREE.ConeGeometry(0.65, 1.65, 4),
-      new THREE.MeshBasicMaterial({ color: '#22d3ee', transparent: true, opacity: 0.95 })
-    );
-    cone.rotation.x = Math.PI / 2;
-    cone.rotation.z = Math.PI / 4;
-    this.waypointArrow.add(cone);
+    // Minimalist compact floating V-chevron arrow pointing forward (+Z in local group space)
+    const chevShape = new THREE.Shape();
+    chevShape.moveTo(0, 0.56);
+    chevShape.lineTo(0.46, -0.26);
+    chevShape.lineTo(0.24, -0.38);
+    chevShape.lineTo(0, 0.08);
+    chevShape.lineTo(-0.24, -0.38);
+    chevShape.lineTo(-0.46, -0.26);
+    chevShape.closePath();
+
+    const chevGeo = new THREE.ExtrudeGeometry(chevShape, {
+      depth: 0.1,
+      bevelEnabled: true,
+      bevelThickness: 0.025,
+      bevelSize: 0.02,
+      bevelSegments: 2,
+    });
+    chevGeo.center();
+    const chevMat = new THREE.MeshStandardMaterial({
+      color: '#38bdf8',
+      emissive: '#0284c7',
+      emissiveIntensity: 0.55,
+      roughness: 0.3,
+      metalness: 0.2,
+      transparent: true,
+      opacity: 0.88,
+    });
+    const chevMesh = new THREE.Mesh(chevGeo, chevMat);
+    chevMesh.rotation.x = -Math.PI / 2;
+    chevMesh.position.y = 0;
+    this.waypointArrow.add(chevMesh);
     this.waypointArrow.visible = false;
     this.scene.add(this.waypointArrow);
   }
 
   private applyLighting(): void {
-    if (this.insideMall || this.insideMpp || this.insideOffice) {
-      this.applyMallLighting();
+    const interior = this.getActiveInteriorBounds();
+    if (interior) {
+      this.applyInteriorLighting(interior.origin, interior.wallH, interior.halfW);
       return;
     }
+    this.scene.fog = this.fog;
+    this.renderer.toneMappingExposure = 1.02;
+    this.interiorAmbient.visible = false;
+    this.interiorAmbient.intensity = 0;
+    this.interiorLight.visible = false;
+    this.interiorLight.intensity = 0;
+    this.interiorFillLightA.visible = false;
+    this.interiorFillLightA.intensity = 0;
+    this.interiorFillLightB.visible = false;
+    this.interiorFillLightB.intensity = 0;
     const h = this.currentHourFloat;
     // Bright cheerful low-poly cartoon lighting + smooth Pagi -> Siang -> Sore -> Malam
     let sky = new THREE.Color('#6ec6ff');
@@ -3330,6 +3770,9 @@ export class Indramayu3DEngine {
       const onBike = this.isRidingMotorcycle(this.currentVehicleId);
       this.playerRig.group.visible = !this.currentVehicleId || onBike;
       this.playerRig.group.scale.set(onBike ? 0.9 : 1, onBike ? 0.9 : 1, onBike ? 0.9 : 1);
+      if (this.playerRig.labelSprite) {
+        this.playerRig.labelSprite.visible = !this.isInsideAnyInterior();
+      }
       this.scene.add(this.playerRig.group);
     }
 
@@ -3515,6 +3958,289 @@ export class Indramayu3DEngine {
     if (this.lastEscapeSec === secLeft) return;
     this.lastEscapeSec = secLeft;
     this.callbacks.onPoliceEscapeProgress?.(secLeft);
+  }
+
+  private clearStreetEvent(scheduleNext = true): void {
+    if (this.streetEvent) {
+      this.scene.remove(this.streetEvent.thief.rig.group);
+      this.streetEvent.thief.rig.animator?.dispose();
+      for (const off of this.streetEvent.officers) {
+        this.scene.remove(off.rig.group);
+        off.rig.animator?.dispose();
+      }
+      this.streetEvent = null;
+      this.speechBubbles = this.speechBubbles.filter(
+        (b) => b.targetType !== 'street_thief' && b.targetType !== 'street_police'
+      );
+      this.callbacks.onStreetEventChange?.(null);
+    }
+    if (scheduleNext) {
+      this.nextStreetEventAt = performance.now() + 45000 + Math.random() * 45000;
+    }
+  }
+
+  private spawnStreetEvent(nowMs: number): void {
+    if (
+      this.streetEvent ||
+      this.insideMall ||
+      this.insideMpp ||
+      this.insideOffice ||
+      this.insideMinimarket ||
+      this.insideMasjid ||
+      this.wantedLevel > 0
+    ) {
+      return;
+    }
+    // Choose a nearby road corridor so the chase stays cleanly visible & navigable
+    let bestRoad: (typeof ROADS)[number] | null = null;
+    let bestScore = Infinity;
+    for (const r of ROADS) {
+      const horiz = r.w > r.h;
+      const clampedX = horiz ? Math.max(r.x + 180, Math.min(r.x + r.w - 180, this.localX)) : r.x + r.w / 2;
+      const clampedY = horiz ? r.y + r.h / 2 : Math.max(r.y + 180, Math.min(r.y + r.h - 180, this.localY));
+      const d = Math.hypot(clampedX - this.localX, clampedY - this.localY);
+      if (d < 900 && d < bestScore) {
+        bestScore = d;
+        bestRoad = r;
+      }
+    }
+    if (!bestRoad) {
+      this.nextStreetEventAt = nowMs + 25000;
+      return;
+    }
+
+    const axis: 'h' | 'v' = bestRoad.w > bestRoad.h ? 'h' : 'v';
+    const dir: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
+    const laneOffset = dir === 1 ? 26 : -26;
+    const startX =
+      axis === 'h'
+        ? Math.max(bestRoad.x + 140, Math.min(bestRoad.x + bestRoad.w - 140, this.localX - dir * 180))
+        : bestRoad.x + bestRoad.w / 2 + laneOffset;
+    const startY =
+      axis === 'v'
+        ? Math.max(bestRoad.y + 140, Math.min(bestRoad.y + bestRoad.h - 140, this.localY - dir * 180))
+        : bestRoad.y + bestRoad.h / 2 + laneOffset;
+    const angle = axis === 'h' ? (dir === 1 ? 0 : Math.PI) : dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+
+    // 1) Copet / Maling NPC reusing character rig
+    const thiefRig = this.createCharacterRig('male', 'pemda', 'kasual_mall', false, 'COPET', false, {
+      hairStyle: 'belah_tengah',
+      hairColor: '#1a1d24',
+      shirtColor: '#1f2937',
+      pantsColor: '#111827',
+    }, { isOfficialAsn: false });
+
+    // Small snatched bag prop attached to right hand area
+    const bagMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.22, 0.16),
+      new THREE.MeshStandardMaterial({ color: '#92400e', roughness: 0.72, metalness: 0.05 })
+    );
+    bagMesh.position.set(0.28, 0.96, 0.22);
+    thiefRig.group.add(bagMesh);
+    thiefRig.group.position.set(wx(startX), 0, wz(startY));
+    thiefRig.group.rotation.y = -angle;
+    this.scene.add(thiefRig.group);
+
+    // 2) Spawn 1-2 chasing Police NPCs reusing existing police rig & tiny blinking sirens
+    const numPolice = Math.random() < 0.55 ? 2 : 1;
+    const officers: Array<{
+      rig: CharacterRig;
+      beaconL: THREE.Mesh;
+      beaconR: THREE.Mesh;
+      x: number;
+      y: number;
+      angle: number;
+      speed: number;
+      offsetLag: number;
+      phase: number;
+    }> = [];
+    for (let i = 0; i < numPolice; i++) {
+      const lag = 85 + i * 52;
+      const ox = startX - Math.cos(angle) * lag + (i === 1 ? -Math.sin(angle) * 20 : 0);
+      const oy = startY - Math.sin(angle) * lag + (i === 1 ? Math.cos(angle) * 20 : 0);
+      const rig = this.createCharacterRig('male', 'pemda', 'korpri', false, 'POLISI', false, undefined, {
+        isOfficialAsn: false,
+        isPolice: true,
+      });
+      const beaconL = new THREE.Mesh(
+        new THREE.SphereGeometry(0.1, 6, 6),
+        new THREE.MeshBasicMaterial({ color: '#ef4444' })
+      );
+      beaconL.position.set(0, 2.32, -0.14);
+      const beaconR = new THREE.Mesh(
+        new THREE.SphereGeometry(0.1, 6, 6),
+        new THREE.MeshBasicMaterial({ color: '#38bdf8' })
+      );
+      beaconR.position.set(0, 2.32, 0.14);
+      rig.group.add(beaconL, beaconR);
+      rig.group.position.set(wx(ox), 0, wz(oy));
+      rig.group.rotation.y = -angle;
+      this.scene.add(rig.group);
+      officers.push({
+        rig,
+        beaconL,
+        beaconR,
+        x: ox,
+        y: oy,
+        angle,
+        speed: 138 - i * 4,
+        offsetLag: lag,
+        phase: i * Math.PI,
+      });
+    }
+
+    this.streetEvent = {
+      thief: { rig: thiefRig, x: startX, y: startY, angle, speed: 146 },
+      officers,
+      axis,
+      dir,
+      startedAt: nowMs,
+      maxDurationMs: 28000 + Math.random() * 8000,
+      lastBubbleAt: nowMs,
+      bubbleStep: 0,
+      lastSnapAt: nowMs,
+    };
+
+    this.pushSpeechBubble({
+      key: 'street_thief:0',
+      targetType: 'street_thief',
+      text: 'Copet! Copet!',
+      durationMs: 3600,
+    });
+    this.pushSpeechBubble({
+      key: 'street_police:0',
+      targetType: 'street_police',
+      targetId: '0',
+      text: 'Tangkap malingnya!',
+      durationMs: 3600,
+    });
+    this.callbacks.onStreetEventChange?.({
+      active: true,
+      thiefX: startX,
+      thiefY: startY,
+      label: 'Copet Dikejar Polisi',
+    });
+  }
+
+  private updateStreetEvent(dt: number, nowMs: number): void {
+    if (
+      this.insideMall ||
+      this.insideMpp ||
+      this.insideOffice ||
+      this.insideMinimarket ||
+      this.insideMasjid ||
+      this.wantedLevel > 0
+    ) {
+      if (this.streetEvent) this.clearStreetEvent(true);
+      return;
+    }
+
+    if (!this.streetEvent) {
+      if (this.nextStreetEventAt === 0) {
+        this.nextStreetEventAt = nowMs + 22000;
+      } else if (nowMs >= this.nextStreetEventAt) {
+        this.spawnStreetEvent(nowMs);
+      }
+      return;
+    }
+
+    const ev = this.streetEvent;
+    const t = ev.thief;
+    const step = t.speed * dt;
+    const nx = t.x + Math.cos(t.angle) * step;
+    const ny = t.y + Math.sin(t.angle) * step;
+
+    if (canMoveTo(nx, ny, 14) && nx > 150 && nx < SEA_SHORE_X - 90 && ny > 140 && ny < WORLD_HEIGHT - 140) {
+      t.x = nx;
+      t.y = ny;
+    } else {
+      // Turn around cleanly when reaching road boundary or obstacle
+      t.angle += Math.PI;
+    }
+    t.rig.group.position.set(wx(t.x), 0, wz(t.y));
+    t.rig.group.rotation.y = -t.angle;
+    t.rig.animator?.updateLocomotion(dt, t.speed, 0, false);
+
+    // Chasing police officers with blinking sirens & running animation
+    for (let i = 0; i < ev.officers.length; i++) {
+      const off = ev.officers[i];
+      const dx = t.x - off.x;
+      const dy = t.y - off.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 6) {
+        const targetAng = Math.atan2(dy, dx);
+        off.angle = lerpAngle(off.angle, targetAng, Math.min(1, dt * 6));
+        const ox = off.x + Math.cos(off.angle) * off.speed * dt;
+        const oy = off.y + Math.sin(off.angle) * off.speed * dt;
+        if (canMoveTo(ox, off.y, 13)) off.x = ox;
+        if (canMoveTo(off.x, oy, 13)) off.y = oy;
+      }
+      off.rig.group.position.set(wx(off.x), 0, wz(off.y));
+      off.rig.group.rotation.y = -off.angle;
+      off.rig.animator?.updateLocomotion(dt, off.speed, 0, false);
+      const blink = Math.sin(this.elapsed * 16 + off.phase) > 0;
+      off.beaconL.visible = blink;
+      off.beaconR.visible = !blink;
+    }
+
+    // Periodic dramatic speech bubbles while near player
+    const distPlayer = Math.hypot(t.x - this.localX, t.y - this.localY);
+    if (distPlayer < 650 && nowMs - ev.lastBubbleAt > 5600) {
+      ev.lastBubbleAt = nowMs;
+      ev.bubbleStep += 1;
+      const thiefLines = ['Copet! Copet!', 'Jangan kejar woi!', 'Minggir!'];
+      const policeLines = ['Tangkap malingnya!', 'Berhenti! Polisi!', 'Warga, tolong hadang!'];
+      this.pushSpeechBubble({
+        key: 'street_thief:0',
+        targetType: 'street_thief',
+        text: thiefLines[ev.bubbleStep % thiefLines.length],
+        durationMs: 3200,
+      });
+      this.pushSpeechBubble({
+        key: 'street_police:0',
+        targetType: 'street_police',
+        targetId: '0',
+        text: policeLines[ev.bubbleStep % policeLines.length],
+        durationMs: 3200,
+      });
+    }
+
+    if (nowMs - ev.lastSnapAt > 600) {
+      ev.lastSnapAt = nowMs;
+      this.callbacks.onStreetEventChange?.({
+        active: true,
+        thiefX: t.x,
+        thiefY: t.y,
+        label: 'Copet Dikejar Polisi',
+      });
+    }
+
+    // Despawn cleanly if timeout reached or thief moved far out of player range
+    if (nowMs - ev.startedAt >= ev.maxDurationMs || distPlayer > 1100) {
+      this.clearStreetEvent(true);
+    }
+  }
+
+  private tryCatchStreetThief(): boolean {
+    if (
+      !this.streetEvent ||
+      this.insideMall ||
+      this.insideMpp ||
+      this.insideOffice ||
+      this.insideMinimarket ||
+      this.insideMasjid
+    ) {
+      return false;
+    }
+    const d = Math.hypot(this.streetEvent.thief.x - this.localX, this.streetEvent.thief.y - this.localY);
+    if (d > 82) return false;
+    if (!this.currentVehicleId) {
+      this.playerRig.animator?.playOneShot('interact', 0.1);
+    }
+    this.clearStreetEvent(true);
+    this.setLocalChatBubble('Dapat! Copet berhasil diamankan!');
+    this.callbacks.onCatchThief?.(75000, 90, 60);
+    return true;
   }
 
   private hasLineOfSight(ax: number, ay: number, bx: number, by: number): boolean {
@@ -3809,8 +4535,8 @@ export class Indramayu3DEngine {
           valid = true;
         }
       } else if (b.targetType === 'office_coworker' && b.targetId && this.insideOffice && this.officeInterior) {
-        const cw = this.officeInterior.findNearestCoworker(this.officeX, this.officeZ, 30);
-        if (cw && cw.id === b.targetId) {
+        const cw = this.officeInterior.getCoworkerById(b.targetId);
+        if (cw) {
           _bubbleProj.set(
             OFFICE_INTERIOR_ORIGIN.x + cw.x,
             OFFICE_INTERIOR_ORIGIN.y + 2.55,
@@ -3823,6 +4549,16 @@ export class Indramayu3DEngine {
         const pu = this.policeUnits[idx];
         if (pu) {
           _bubbleProj.set(wx(pu.x), pu.mode === 'foot' ? 2.75 : 2.95, wz(pu.y));
+          valid = true;
+        }
+      } else if (b.targetType === 'street_thief' && this.streetEvent && !this.insideMall && !this.insideMpp && !this.insideOffice) {
+        _bubbleProj.set(wx(this.streetEvent.thief.x), 2.65, wz(this.streetEvent.thief.y));
+        valid = true;
+      } else if (b.targetType === 'street_police' && this.streetEvent && !this.insideMall && !this.insideMpp && !this.insideOffice) {
+        const idx = Number(b.targetId || 0);
+        const off = this.streetEvent.officers[idx];
+        if (off) {
+          _bubbleProj.set(wx(off.x), 2.75, wz(off.y));
           valid = true;
         }
       }
@@ -3852,13 +4588,15 @@ export class Indramayu3DEngine {
       el.textContent = b.text;
       el.style.opacity = opacity.toFixed(2);
       el.style.borderColor =
-        b.targetType === 'police'
+        b.targetType === 'police' || b.targetType === 'street_police'
           ? 'rgba(248,113,113,0.85)'
-          : b.targetType === 'npc' || b.targetType === 'mall_vendor'
-            ? 'rgba(52,211,153,0.75)'
-            : b.targetType === 'local'
-              ? 'rgba(251,191,36,0.85)'
-              : 'rgba(148,163,184,0.65)';
+          : b.targetType === 'street_thief'
+            ? 'rgba(251,146,60,0.92)'
+            : b.targetType === 'npc' || b.targetType === 'mall_vendor'
+              ? 'rgba(52,211,153,0.75)'
+              : b.targetType === 'local'
+                ? 'rgba(251,191,36,0.85)'
+                : 'rgba(148,163,184,0.65)';
       el.style.transform = `translate3d(${sx.toFixed(1)}px,${sy.toFixed(1)}px,0) translate(-50%,-100%)`;
     }
 
@@ -3872,86 +4610,125 @@ export class Indramayu3DEngine {
     gameAudio.playHorn();
   }
 
-  private applyMallLighting(): void {
-    const bg = new THREE.Color('#dfd9ce');
-    this.scene.background = bg;
-    this.fog.color.copy(bg);
-    this.fog.density = 0.0005;
-    this.sunLight.color.set('#fff9ee');
-    this.sunLight.intensity = 1.55;
-    this.sunLight.position.set(MALL_INTERIOR_ORIGIN.x + 8, MALL_INTERIOR_ORIGIN.y + 18, MALL_INTERIOR_ORIGIN.z + 10);
-    this.sunLight.target.position.set(MALL_INTERIOR_ORIGIN.x, MALL_INTERIOR_ORIGIN.y, MALL_INTERIOR_ORIGIN.z);
-    this.hemiLight.color.set('#fffaf2');
-    this.hemiLight.groundColor.set('#c4b9a6');
-    this.hemiLight.intensity = 1.28;
+  private getActiveInteriorBounds(): {
+    origin: THREE.Vector3;
+    halfW: number;
+    halfD: number;
+    wallH: number;
+  } | null {
+    if (this.insideMall) {
+      return { origin: MALL_INTERIOR_ORIGIN, halfW: MALL_HALF_W, halfD: MALL_HALF_D, wallH: 8.4 };
+    }
+    if (this.insideMpp) {
+      return { origin: MPP_INTERIOR_ORIGIN, halfW: MPP_HALF_W, halfD: MPP_HALF_D, wallH: 6.6 };
+    }
+    if (this.insideOffice) {
+      return { origin: OFFICE_INTERIOR_ORIGIN, halfW: OFFICE_HALF_W, halfD: OFFICE_HALF_D, wallH: 6.2 };
+    }
+    if (this.insideMinimarket) {
+      return {
+        origin: MINIMARKET_INTERIOR_ORIGIN,
+        halfW: MINIMARKET_HALF_W,
+        halfD: MINIMARKET_HALF_D,
+        wallH: MINIMARKET_WALL_H,
+      };
+    }
+    if (this.insideMasjid) {
+      return {
+        origin: MASJID_INTERIOR_ORIGIN,
+        halfW: MASJID_HALF_W,
+        halfD: MASJID_HALF_D,
+        wallH: MASJID_WALL_H,
+      };
+    }
+    return null;
   }
 
-  public isInsideMall(): boolean {
-    return this.insideMall;
+  private isInsideAnyInterior(): boolean {
+    return (
+      this.insideMall ||
+      this.insideMpp ||
+      this.insideOffice ||
+      this.insideMinimarket ||
+      this.insideMasjid
+    );
   }
 
-  public enterMall(): void {
-    if (this.insideMall || !this.mallInterior) return;
-    if (this.currentVehicleId) return;
+  private applyInteriorLighting(origin: THREE.Vector3, wallH: number, halfW = 10): void {
+    // Disable outdoor fog, bloom glow, and harsh directional lighting for crisp indoor colors
+    this.scene.fog = null;
+    this.scene.background = new THREE.Color('#cfd8e3');
+    this.scene.environmentIntensity = 0.35;
+    this.renderer.toneMappingExposure = 0.96;
+    if (this.postProcess) {
+      this.postProcess.bloomPass.enabled = false;
+    }
 
-    this.savedOutdoorPos = { x: this.localX, y: this.localY, angle: this.localAngle };
-    this.insideMall = true;
-    this.mallX = MALL_SPAWN_POS.x;
-    this.mallZ = MALL_SPAWN_POS.z;
-    this.mallAngle = MALL_SPAWN_POS.angle;
-    this.localSpeed = 0;
-    this.playerJumpY = 0;
-    this.playerJumpVel = 0;
-    this.orbitYawOffset = 0;
-    this.orbitPitch = 0.28;
+    // Balanced indoor ambient + soft neutral hemisphere fill (no blinding whiteout)
+    this.interiorAmbient.color.setHex(0xffffff);
+    this.interiorAmbient.intensity = 0.55;
+    this.interiorAmbient.visible = true;
 
-    // Show interior & hide outdoor weather/sky/shadows to keep indoor frame rate crisp
-    this.mallInterior.group.visible = true;
+    this.sunLight.intensity = 0;
+    this.sunLight.castShadow = false;
+
+    this.hemiLight.color.setHex(0xf5f5f5);
+    this.hemiLight.groundColor.setHex(0xd8d8d8);
+    this.hemiLight.intensity = 0.4;
+
+    // Two gentle overhead PointLights evenly spaced inside the room
+    const lightY = origin.y + Math.max(2.6, wallH - 0.75);
+    const spreadX = Math.max(2.4, Math.min(4.8, halfW * 0.36));
+
+    this.interiorLight.color.setHex(0xfffaf0);
+    this.interiorLight.distance = 18;
+    this.interiorLight.decay = 1.2;
+    this.interiorLight.position.set(origin.x - spreadX, lightY, origin.z - 0.4);
+    this.interiorLight.intensity = 0.8;
+    this.interiorLight.visible = true;
+
+    this.interiorFillLightA.color.setHex(0xfffaf0);
+    this.interiorFillLightA.distance = 18;
+    this.interiorFillLightA.decay = 1.2;
+    this.interiorFillLightA.position.set(origin.x + spreadX, lightY, origin.z + 0.4);
+    this.interiorFillLightA.intensity = 0.8;
+    this.interiorFillLightA.visible = true;
+
+    this.interiorFillLightB.visible = false;
+    this.interiorFillLightB.intensity = 0;
+  }
+
+  private hideOutdoorForInterior(): void {
     this.renderer.shadowMap.enabled = false;
     this.sunLight.castShadow = false;
     if (this.skySystem) this.skySystem.mesh.visible = false;
     if (this.puddleSystem) this.puddleSystem.group.visible = false;
     if (this.rainLines) this.rainLines.visible = false;
     if (this.rainRipples) this.rainRipples.mesh.visible = false;
-
-    this.applyMallLighting();
-
-    const wxIn = MALL_INTERIOR_ORIGIN.x + this.mallX;
-    const wyIn = MALL_INTERIOR_ORIGIN.y;
-    const wzIn = MALL_INTERIOR_ORIGIN.z + this.mallZ;
-    this.playerRig.group.visible = true;
-    this.playerRig.group.position.set(wxIn, wyIn, wzIn);
-    this.playerRig.group.rotation.y = -this.mallAngle;
-
-    // Snap camera immediately inside the atrium (avoid underground fly-through)
-    this.camPosCurrent.set(wxIn, wyIn + 3.4, wzIn + 3.1);
-    this.camLookCurrent.set(wxIn, wyIn + 1.55, wzIn - 3.5);
-    this.camera.position.copy(this.camPosCurrent);
-    this.camera.lookAt(this.camLookCurrent);
-
-    this.lastDistrict = 'Mall Indramayu';
-    this.callbacks.onDistrictChange('Mall Indramayu');
-    this.emitInteractionHints(true);
-    this.callbacks.onSpeedChange(0, null);
+    if (this.playerRig.labelSprite) this.playerRig.labelSprite.visible = false;
   }
 
-  public exitMall(): void {
-    if (!this.insideMall || !this.mallInterior) return;
-
-    this.insideMall = false;
-    this.mallInterior.group.visible = false;
-
-    this.localX = this.savedOutdoorPos.x;
-    this.localY = this.savedOutdoorPos.y;
-    this.localAngle = this.savedOutdoorPos.angle;
-    this.localSpeed = 0;
-    this.playerJumpY = 0;
-    this.playerJumpVel = 0;
-    this.orbitYawOffset = 0;
-    this.orbitPitch = 0.34;
-
-    // Restore outdoor shadows, sky, puddles & rain according to graphicsQuality
+  private restoreOutdoorView(): void {
     const shadowsOn = !this.isSoftwareGl && this.graphicsQuality !== 'low';
+    this.scene.fog = this.fog;
+    this.renderer.toneMappingExposure = 1.02;
+    if (this.postProcess) {
+      this.postProcess.bloomPass.enabled = this.graphicsQuality !== 'low';
+    }
+    this.interiorAmbient.visible = false;
+    this.interiorAmbient.intensity = 0;
+    this.interiorLight.visible = false;
+    this.interiorLight.intensity = 0;
+    this.interiorFillLightA.visible = false;
+    this.interiorFillLightA.intensity = 0;
+    this.interiorFillLightB.visible = false;
+    this.interiorFillLightB.intensity = 0;
+    if (this.playerRig.labelSprite) this.playerRig.labelSprite.visible = true;
+
+    this.camera.near = 0.5;
+    this.camera.fov = 54;
+    this.camera.updateProjectionMatrix();
+
     this.renderer.shadowMap.enabled = shadowsOn;
     this.sunLight.castShadow = shadowsOn;
     if (this.skySystem) this.skySystem.mesh.visible = true;
@@ -3968,6 +4745,7 @@ export class Indramayu3DEngine {
     const px = wx(this.localX);
     const pz = wz(this.localY);
     this.playerRig.group.visible = true;
+    this.playerRig.group.scale.set(1, 1, 1);
     this.playerRig.group.position.set(px, 0, pz);
     this.playerRig.group.rotation.y = -this.localAngle;
 
@@ -3975,6 +4753,7 @@ export class Indramayu3DEngine {
     this.camLookCurrent.set(px, 1.75, pz);
     this.camera.position.copy(this.camPosCurrent);
     this.camera.lookAt(this.camLookCurrent);
+    this.camera.updateMatrixWorld();
 
     const dist = getDistrictName(this.localX, this.localY);
     this.lastDistrict = dist;
@@ -3982,31 +4761,94 @@ export class Indramayu3DEngine {
     this.emitInteractionHints(true);
   }
 
+  public isInsideMall(): boolean {
+    return this.insideMall;
+  }
+
+  public enterMall(): void {
+    if (
+      this.insideMall ||
+      this.insideMpp ||
+      this.insideOffice ||
+      this.insideMinimarket ||
+      this.insideMasjid ||
+      !this.mallInterior
+    ) {
+      return;
+    }
+    if (this.currentVehicleId) return;
+
+    this.savedOutdoorPos = { x: this.localX, y: this.localY, angle: this.localAngle };
+    this.insideMall = true;
+    this.mallX = MALL_SPAWN_POS.x;
+    this.mallZ = MALL_SPAWN_POS.z;
+    this.mallAngle = MALL_SPAWN_POS.angle;
+    this.lastPlayerAngle = this.mallAngle;
+    this.localSpeed = 0;
+    this.playerJumpY = 0;
+    this.playerJumpVel = 0;
+    this.orbitYawOffset = 0;
+    this.orbitPitch = 0.26;
+
+    // Show interior & hide outdoor weather/sky/shadows to keep indoor frame rate crisp
+    this.mallInterior.group.visible = true;
+    this.hideOutdoorForInterior();
+    const bounds = { origin: MALL_INTERIOR_ORIGIN, halfW: MALL_HALF_W, halfD: MALL_HALF_D, wallH: 8.4 };
+    this.applyInteriorLighting(bounds.origin, bounds.wallH, bounds.halfW);
+
+    const wxIn = MALL_INTERIOR_ORIGIN.x + this.mallX;
+    const wyIn = MALL_INTERIOR_ORIGIN.y;
+    const wzIn = MALL_INTERIOR_ORIGIN.z + this.mallZ;
+    this.playerRig.group.visible = true;
+    this.playerRig.group.scale.set(1, 1, 1);
+    this.playerRig.group.position.set(wxIn, wyIn, wzIn);
+    this.playerRig.group.rotation.y = -this.mallAngle;
+    this.snapInteriorCamera(wxIn, wyIn, wzIn, bounds);
+
+    this.lastDistrict = 'Mall Indramayu';
+    this.callbacks.onDistrictChange('Mall Indramayu');
+    this.emitInteractionHints(true);
+    this.callbacks.onSpeedChange(0, null);
+  }
+
+  public exitMall(): void {
+    if (!this.insideMall || !this.mallInterior) return;
+    this.insideMall = false;
+    this.mallInterior.group.visible = false;
+
+    this.localX = this.savedOutdoorPos.x;
+    this.localY = this.savedOutdoorPos.y;
+    this.localAngle = this.savedOutdoorPos.angle;
+    this.localSpeed = 0;
+    this.playerJumpY = 0;
+    this.playerJumpVel = 0;
+    this.orbitYawOffset = 0;
+    this.orbitPitch = 0.34;
+    this.restoreOutdoorView();
+  }
+
   public isInsideMpp(): boolean {
     return this.insideMpp;
   }
 
   public enterMpp(): void {
-    if (this.insideMpp || this.insideMall || !this.mppInterior || this.currentVehicleId) return;
+    if (this.insideMpp || this.insideMall || this.insideOffice || !this.mppInterior || this.currentVehicleId) return;
     this.savedMppOutdoorPos = { x: this.localX, y: this.localY, angle: this.localAngle };
     this.insideMpp = true;
     this.mppX = MPP_SPAWN_POS.x;
     this.mppZ = MPP_SPAWN_POS.z;
     this.mppAngle = MPP_SPAWN_POS.angle;
+    this.lastPlayerAngle = this.mppAngle;
     this.localSpeed = 0;
     this.playerJumpY = 0;
     this.playerJumpVel = 0;
     this.orbitYawOffset = 0;
-    this.orbitPitch = 0.28;
+    this.orbitPitch = 0.26;
 
     this.mppInterior.group.visible = true;
-    this.renderer.shadowMap.enabled = false;
-    this.sunLight.castShadow = false;
-    if (this.skySystem) this.skySystem.mesh.visible = false;
-    if (this.puddleSystem) this.puddleSystem.group.visible = false;
-    if (this.rainLines) this.rainLines.visible = false;
-    if (this.rainRipples) this.rainRipples.mesh.visible = false;
-    this.applyMallLighting();
+    this.hideOutdoorForInterior();
+    const bounds = { origin: MPP_INTERIOR_ORIGIN, halfW: MPP_HALF_W, halfD: MPP_HALF_D, wallH: 6.6 };
+    this.applyInteriorLighting(bounds.origin, bounds.wallH, bounds.halfW);
 
     const wxIn = MPP_INTERIOR_ORIGIN.x + this.mppX;
     const wyIn = MPP_INTERIOR_ORIGIN.y;
@@ -4015,11 +4857,7 @@ export class Indramayu3DEngine {
     this.playerRig.group.scale.set(1, 1, 1);
     this.playerRig.group.position.set(wxIn, wyIn, wzIn);
     this.playerRig.group.rotation.y = -this.mppAngle;
-
-    this.camPosCurrent.set(wxIn, wyIn + 3.2, wzIn + 3.0);
-    this.camLookCurrent.set(wxIn, wyIn + 1.5, wzIn - 3.5);
-    this.camera.position.copy(this.camPosCurrent);
-    this.camera.lookAt(this.camLookCurrent);
+    this.snapInteriorCamera(wxIn, wyIn, wzIn, bounds);
 
     this.lastDistrict = 'Mall Pelayanan Publik';
     this.callbacks.onDistrictChange('Mall Pelayanan Publik');
@@ -4038,32 +4876,7 @@ export class Indramayu3DEngine {
     this.localSpeed = 0;
     this.orbitYawOffset = 0;
     this.orbitPitch = 0.34;
-
-    const shadowsOn = !this.isSoftwareGl && this.graphicsQuality !== 'low';
-    this.renderer.shadowMap.enabled = shadowsOn;
-    this.sunLight.castShadow = shadowsOn;
-    if (this.skySystem) this.skySystem.mesh.visible = true;
-    if (this.puddleSystem) this.puddleSystem.group.visible = true;
-    if (this.rainLines) this.rainLines.visible = this.worldEvent.kind === 'banjir_rob' && this.graphicsQuality !== 'low';
-    if (this.rainRipples) this.rainRipples.mesh.visible = this.worldEvent.kind === 'banjir_rob' && this.graphicsQuality !== 'low';
-    this.applyLighting();
-
-    const px = wx(this.localX);
-    const pz = wz(this.localY);
-    this.playerRig.group.visible = true;
-    this.playerRig.group.scale.set(1, 1, 1);
-    this.playerRig.group.position.set(px, 0, pz);
-    this.playerRig.group.rotation.y = -this.localAngle;
-
-    this.camPosCurrent.set(px, 4.8, pz + 10.5);
-    this.camLookCurrent.set(px, 1.75, pz);
-    this.camera.position.copy(this.camPosCurrent);
-    this.camera.lookAt(this.camLookCurrent);
-
-    const dist = getDistrictName(this.localX, this.localY);
-    this.lastDistrict = dist;
-    this.callbacks.onDistrictChange(dist);
-    this.emitInteractionHints(true);
+    this.restoreOutdoorView();
   }
 
   public showMppOfficerBubble(counterId: string, text: string): void {
@@ -4092,21 +4905,18 @@ export class Indramayu3DEngine {
     this.officeX = OFFICE_SPAWN_POS.x;
     this.officeZ = OFFICE_SPAWN_POS.z;
     this.officeAngle = OFFICE_SPAWN_POS.angle;
+    this.lastPlayerAngle = this.officeAngle;
     this.localSpeed = 0;
     this.playerJumpY = 0;
     this.playerJumpVel = 0;
     this.orbitYawOffset = 0;
-    this.orbitPitch = 0.28;
+    this.orbitPitch = 0.26;
 
     this.officeInterior.configure(workplaceId);
     this.officeInterior.group.visible = true;
-    this.renderer.shadowMap.enabled = false;
-    this.sunLight.castShadow = false;
-    if (this.skySystem) this.skySystem.mesh.visible = false;
-    if (this.puddleSystem) this.puddleSystem.group.visible = false;
-    if (this.rainLines) this.rainLines.visible = false;
-    if (this.rainRipples) this.rainRipples.mesh.visible = false;
-    this.applyMallLighting();
+    this.hideOutdoorForInterior();
+    const bounds = { origin: OFFICE_INTERIOR_ORIGIN, halfW: OFFICE_HALF_W, halfD: OFFICE_HALF_D, wallH: 6.2 };
+    this.applyInteriorLighting(bounds.origin, bounds.wallH, bounds.halfW);
 
     const wxIn = OFFICE_INTERIOR_ORIGIN.x + this.officeX;
     const wyIn = OFFICE_INTERIOR_ORIGIN.y;
@@ -4115,11 +4925,7 @@ export class Indramayu3DEngine {
     this.playerRig.group.scale.set(1, 1, 1);
     this.playerRig.group.position.set(wxIn, wyIn, wzIn);
     this.playerRig.group.rotation.y = -this.officeAngle;
-
-    this.camPosCurrent.set(wxIn, wyIn + 3.2, wzIn + 3.0);
-    this.camLookCurrent.set(wxIn, wyIn + 1.5, wzIn - 3.5);
-    this.camera.position.copy(this.camPosCurrent);
-    this.camera.lookAt(this.camLookCurrent);
+    this.snapInteriorCamera(wxIn, wyIn, wzIn, bounds);
 
     const label = workplaceId === 'bank' ? 'Bank BRI Indramayu' : AGENCY_MAP[workplaceId].name;
     this.lastDistrict = label;
@@ -4140,32 +4946,7 @@ export class Indramayu3DEngine {
     this.localSpeed = 0;
     this.orbitYawOffset = 0;
     this.orbitPitch = 0.34;
-
-    const shadowsOn = !this.isSoftwareGl && this.graphicsQuality !== 'low';
-    this.renderer.shadowMap.enabled = shadowsOn;
-    this.sunLight.castShadow = shadowsOn;
-    if (this.skySystem) this.skySystem.mesh.visible = true;
-    if (this.puddleSystem) this.puddleSystem.group.visible = true;
-    if (this.rainLines) this.rainLines.visible = this.worldEvent.kind === 'banjir_rob' && this.graphicsQuality !== 'low';
-    if (this.rainRipples) this.rainRipples.mesh.visible = this.worldEvent.kind === 'banjir_rob' && this.graphicsQuality !== 'low';
-    this.applyLighting();
-
-    const px = wx(this.localX);
-    const pz = wz(this.localY);
-    this.playerRig.group.visible = true;
-    this.playerRig.group.scale.set(1, 1, 1);
-    this.playerRig.group.position.set(px, 0, pz);
-    this.playerRig.group.rotation.y = -this.localAngle;
-
-    this.camPosCurrent.set(px, 4.8, pz + 10.5);
-    this.camLookCurrent.set(px, 1.75, pz);
-    this.camera.position.copy(this.camPosCurrent);
-    this.camera.lookAt(this.camLookCurrent);
-
-    const dist = getDistrictName(this.localX, this.localY);
-    this.lastDistrict = dist;
-    this.callbacks.onDistrictChange(dist);
-    this.emitInteractionHints(true);
+    this.restoreOutdoorView();
   }
 
   public showOfficeCoworkerBubble(coworkerId: string, text: string): void {
@@ -4176,6 +4957,305 @@ export class Indramayu3DEngine {
       text,
       durationMs: 3600,
     });
+  }
+
+  public enterMinimarket(brand: MinimarketBrandId, name: string): void {
+    if (
+      this.insideMinimarket ||
+      this.insideMasjid ||
+      this.insideMall ||
+      this.insideMpp ||
+      this.insideOffice ||
+      !this.minimarketInterior ||
+      this.currentVehicleId
+    ) {
+      return;
+    }
+    this.savedMiniOutdoorPos = { x: this.localX, y: this.localY, angle: this.localAngle };
+    this.insideMinimarket = true;
+    this.activeMinimarketBrand = brand;
+    this.activeMinimarketName = name;
+    this.miniX = MINIMARKET_SPAWN_POS.x;
+    this.miniZ = MINIMARKET_SPAWN_POS.z;
+    this.miniAngle = MINIMARKET_SPAWN_POS.angle;
+    this.lastPlayerAngle = this.miniAngle;
+    this.localSpeed = 0;
+    this.orbitYawOffset = 0;
+    this.orbitPitch = 0.25;
+
+    this.minimarketInterior.setBrand(brand, name);
+    this.minimarketInterior.setVisible(true);
+    this.hideOutdoorForInterior();
+    const bounds = {
+      origin: MINIMARKET_INTERIOR_ORIGIN,
+      halfW: MINIMARKET_HALF_W,
+      halfD: MINIMARKET_HALF_D,
+      wallH: MINIMARKET_WALL_H,
+    };
+    this.applyInteriorLighting(bounds.origin, bounds.wallH, bounds.halfW);
+
+    const wxIn = bounds.origin.x + this.miniX;
+    const wyIn = bounds.origin.y;
+    const wzIn = bounds.origin.z + this.miniZ;
+    this.playerRig.group.visible = true;
+    this.playerRig.group.scale.set(1, 1, 1);
+    this.playerRig.group.position.set(wxIn, wyIn, wzIn);
+    this.playerRig.group.rotation.y = -this.miniAngle;
+    this.snapInteriorCamera(wxIn, wyIn, wzIn, bounds);
+
+    this.lastDistrict = name;
+    this.callbacks.onDistrictChange(name);
+    this.emitInteractionHints(true);
+    this.callbacks.onSpeedChange(0, null);
+  }
+
+  public exitMinimarket(): void {
+    if (!this.insideMinimarket || !this.minimarketInterior) return;
+    this.insideMinimarket = false;
+    this.minimarketInterior.setVisible(false);
+    this.localX = this.savedMiniOutdoorPos.x;
+    this.localY = this.savedMiniOutdoorPos.y;
+    this.localAngle = this.savedMiniOutdoorPos.angle;
+    this.localSpeed = 0;
+    this.orbitYawOffset = 0;
+    this.orbitPitch = 0.34;
+    this.restoreOutdoorView();
+  }
+
+  public enterMasjid(name: string): void {
+    if (
+      this.insideMasjid ||
+      this.insideMinimarket ||
+      this.insideMall ||
+      this.insideMpp ||
+      this.insideOffice ||
+      !this.masjidInterior ||
+      this.currentVehicleId
+    ) {
+      return;
+    }
+    this.savedMasjidOutdoorPos = { x: this.localX, y: this.localY, angle: this.localAngle };
+    this.insideMasjid = true;
+    this.activeMasjidName = name;
+    this.masjidX = MASJID_SPAWN_POS.x;
+    this.masjidZ = MASJID_SPAWN_POS.z;
+    this.masjidAngle = MASJID_SPAWN_POS.angle;
+    this.lastPlayerAngle = this.masjidAngle;
+    this.localSpeed = 0;
+    this.orbitYawOffset = 0;
+    this.orbitPitch = 0.25;
+
+    this.masjidInterior.setTitle(name);
+    this.masjidInterior.setVisible(true);
+    this.hideOutdoorForInterior();
+    const bounds = {
+      origin: MASJID_INTERIOR_ORIGIN,
+      halfW: MASJID_HALF_W,
+      halfD: MASJID_HALF_D,
+      wallH: MASJID_WALL_H,
+    };
+    this.applyInteriorLighting(bounds.origin, bounds.wallH, bounds.halfW);
+
+    const wxIn = bounds.origin.x + this.masjidX;
+    const wyIn = bounds.origin.y;
+    const wzIn = bounds.origin.z + this.masjidZ;
+    this.playerRig.group.visible = true;
+    this.playerRig.group.scale.set(1, 1, 1);
+    this.playerRig.group.position.set(wxIn, wyIn, wzIn);
+    this.playerRig.group.rotation.y = -this.masjidAngle;
+    this.snapInteriorCamera(wxIn, wyIn, wzIn, bounds);
+
+    this.lastDistrict = name;
+    this.callbacks.onDistrictChange(name);
+    this.emitInteractionHints(true);
+    this.callbacks.onSpeedChange(0, null);
+  }
+
+  public exitMasjid(): void {
+    if (!this.insideMasjid || !this.masjidInterior) return;
+    this.insideMasjid = false;
+    this.masjidInterior.setVisible(false);
+    this.prayerAnimTimer = 0;
+    this.localX = this.savedMasjidOutdoorPos.x;
+    this.localY = this.savedMasjidOutdoorPos.y;
+    this.localAngle = this.savedMasjidOutdoorPos.angle;
+    this.localSpeed = 0;
+    this.orbitYawOffset = 0;
+    this.orbitPitch = 0.34;
+    this.restoreOutdoorView();
+  }
+
+  public triggerWudhuVisual(): void {
+    this.masjidInterior?.triggerWudhuRipple();
+    this.playerRig.animator?.playOneShot('interact', 0.1);
+  }
+
+  public triggerPrayerVisual(): void {
+    this.prayerAnimTimer = 3.2;
+    this.reduceWantedTension();
+  }
+
+  public reduceWantedTension(): void {
+    if (this.wantedLevel > 0) {
+      this.wantedLevel = Math.max(0, this.wantedLevel - 1);
+      if (this.wantedLevel === 0) {
+        this.clearPolice();
+      }
+    }
+  }
+
+  public teleportPlayerTo(x: number, y: number): void {
+    if (this.insideMall) this.exitMall();
+    if (this.insideMpp) this.exitMpp();
+    if (this.insideOffice) this.exitOffice();
+    if (this.insideMinimarket) this.exitMinimarket();
+    if (this.insideMasjid) this.exitMasjid();
+    this.localX = x;
+    this.localY = y;
+    this.localSpeed = 0;
+  }
+
+  private renderPropertySignCanvas(p: PropertyDef, owner?: OwnedPropertyRecord): HTMLCanvasElement {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 192;
+    const ctx = c.getContext('2d')!;
+    if (owner) {
+      ctx.fillStyle = owner.isPlayer ? '#065f46' : '#1e293b';
+      ctx.fillRect(0, 0, 512, 192);
+      ctx.strokeStyle = owner.isPlayer ? '#34d399' : '#94a3b8';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(8, 8, 496, 176);
+      ctx.fillStyle = owner.isPlayer ? '#a7f3d0' : '#cbd5e1';
+      ctx.font = 'bold 28px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(p.kind === 'land' ? 'TANAH KAVLING · TERJUAL' : 'RUMAH · TERJUAL', 256, 56);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 34px sans-serif';
+      ctx.fillText(`MILIK: ${owner.ownerName.slice(0, 18)}`, 256, 114);
+      ctx.fillStyle = '#fde047';
+      ctx.font = '600 20px sans-serif';
+      ctx.fillText(owner.isPlayer ? '[F] Istirahat / Kelola' : p.name, 256, 158);
+    } else {
+      ctx.fillStyle = p.kind === 'land' ? '#b45309' : '#0284c7';
+      ctx.fillRect(0, 0, 512, 192);
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(8, 8, 496, 176);
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 44px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('DIJUAL [F]', 256, 58);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 28px sans-serif';
+      ctx.fillText(p.name, 256, 112);
+      ctx.fillStyle = '#fde68a';
+      ctx.font = 'bold 30px sans-serif';
+      ctx.fillText(formatRupiah(p.price), 256, 156);
+    }
+    return c;
+  }
+
+  private buildPropertyPlots(): void {
+    const unitBox = new THREE.BoxGeometry(1, 1, 1);
+    const unitPlane = new THREE.PlaneGeometry(1, 1);
+    const postMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.6 });
+    const stakeMat = new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.85 });
+    const grassPlotMat = new THREE.MeshStandardMaterial({ color: '#4d7c0f', roughness: 0.95 });
+    const doorMat = new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.72 });
+    const winMat = new THREE.MeshStandardMaterial({ color: '#bae6fd', roughness: 0.2, metalness: 0.3 });
+
+    for (const p of PROPERTY_LISTINGS) {
+      const grp = new THREE.Group();
+      const cx = wx(p.x + p.w / 2);
+      const cz = wz(p.y + p.h / 2);
+      const pw = p.w * SCALE;
+      const pd = p.h * SCALE;
+      grp.position.set(cx, 0, cz);
+
+      if (p.kind === 'land') {
+        // Cleared flat kavling plot + low wooden boundary stakes
+        const pad = new THREE.Mesh(unitBox, grassPlotMat);
+        pad.scale.set(pw * 0.96, 0.08, pd * 0.96);
+        pad.position.y = 0.04;
+        grp.add(pad);
+
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            const stake = new THREE.Mesh(unitBox, stakeMat);
+            stake.scale.set(0.18, 0.95, 0.18);
+            stake.position.set(sx * pw * 0.44, 0.475, sz * pd * 0.44);
+            grp.add(stake);
+          }
+        }
+        // Subtle perimeter rails
+        const railF = new THREE.Mesh(unitBox, stakeMat);
+        railF.scale.set(pw * 0.88, 0.08, 0.08);
+        railF.position.set(0, 0.72, pd * 0.44);
+        const railB = railF.clone();
+        railB.position.z = -pd * 0.44;
+        grp.add(railF, railB);
+      } else {
+        // Cozy ready-made house (Rumah Jadi)
+        const wallMat = new THREE.MeshStandardMaterial({ color: p.wallColor, roughness: 0.8 });
+        const roofMat = new THREE.MeshStandardMaterial({ color: p.roofColor, roughness: 0.65 });
+        const house = new THREE.Mesh(unitBox, wallMat);
+        house.scale.set(pw * 0.78, 3.3, pd * 0.72);
+        house.position.set(0, 1.65, -0.35);
+        house.castShadow = !this.isSoftwareGl;
+        house.receiveShadow = !this.isSoftwareGl;
+
+        const roof = new THREE.Mesh(
+          new THREE.ConeGeometry(Math.max(pw, pd) * 0.62, 2.35, 4),
+          roofMat
+        );
+        roof.rotation.y = Math.PI / 4;
+        roof.scale.set(1.0, 1.0, pd / pw);
+        roof.position.set(0, 4.45, -0.35);
+        roof.castShadow = !this.isSoftwareGl;
+
+        const door = new THREE.Mesh(unitBox, doorMat);
+        door.scale.set(1.0, 2.0, 0.14);
+        door.position.set(0, 1.0, pd * 0.36 - 0.3);
+
+        const winL = new THREE.Mesh(unitBox, winMat);
+        winL.scale.set(1.0, 0.95, 0.12);
+        winL.position.set(-pw * 0.22, 1.75, pd * 0.36 - 0.3);
+        const winR = winL.clone();
+        winR.position.x = pw * 0.22;
+
+        grp.add(house, roof, door, winL, winR);
+      }
+
+      // Signboard post at front edge facing viewer/road
+      const signPost = new THREE.Mesh(unitBox, postMat);
+      signPost.scale.set(0.16, 2.35, 0.16);
+      signPost.position.set(pw * 0.3, 1.175, pd * 0.45);
+      const tex = new THREE.CanvasTexture(this.renderPropertySignCanvas(p, this.propertyOwners[p.id]));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const signMat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
+      this.propertySignMats.set(p.id, signMat);
+
+      const board = new THREE.Mesh(unitPlane, signMat);
+      board.scale.set(3.2, 1.2, 1);
+      board.position.set(pw * 0.3, 2.35, pd * 0.46);
+      grp.add(signPost, board);
+
+      this.scene.add(grp);
+    }
+  }
+
+  public updatePropertyOwners(owners: Record<string, OwnedPropertyRecord>): void {
+    this.propertyOwners = owners;
+    for (const p of PROPERTY_LISTINGS) {
+      const mat = this.propertySignMats.get(p.id);
+      if (!mat) continue;
+      const nextTex = new THREE.CanvasTexture(this.renderPropertySignCanvas(p, owners[p.id]));
+      nextTex.colorSpace = THREE.SRGBColorSpace;
+      if (mat.map) mat.map.dispose();
+      mat.map = nextTex;
+      mat.needsUpdate = true;
+    }
   }
 
   public triggerInteract(): void {
@@ -4262,6 +5342,49 @@ export class Indramayu3DEngine {
       return;
     }
 
+    // 0d. Minimarket Interior exit [E], cashier [F]
+    if (this.insideMinimarket && this.minimarketInterior) {
+      if (actionKey === 'E' && this.minimarketInterior.isNearExit(this.miniX, this.miniZ)) {
+        if (this.callbacks.onMinimarketTransition) {
+          this.callbacks.onMinimarketTransition(false);
+        } else {
+          this.exitMinimarket();
+        }
+        return;
+      }
+      if (actionKey === 'F' && this.minimarketInterior.isNearCashier(this.miniX, this.miniZ)) {
+        this.playerRig.animator?.playOneShot('interact', 0.1);
+        this.callbacks.onOpenShop(this.activeMinimarketBrand);
+        return;
+      }
+      return;
+    }
+
+    // 0e. Masjid Interior exit [E], Wudhu & Sholat [F]
+    if (this.insideMasjid && this.masjidInterior) {
+      if (actionKey === 'E' && this.masjidInterior.isNearExit(this.masjidX, this.masjidZ)) {
+        if (this.callbacks.onMasjidTransition) {
+          this.callbacks.onMasjidTransition(false);
+        } else {
+          this.exitMasjid();
+        }
+        return;
+      }
+      if (actionKey === 'F') {
+        if (this.masjidInterior.isNearWudhu(this.masjidX, this.masjidZ)) {
+          this.triggerWudhuVisual();
+          this.callbacks.onMasjidWudhu?.();
+          return;
+        }
+        if (this.masjidInterior.isNearPrayerHall(this.masjidX, this.masjidZ)) {
+          this.triggerPrayerVisual();
+          this.callbacks.onMasjidSholat?.();
+          return;
+        }
+      }
+      return;
+    }
+
     // === [R]: Risky / Illegal / Steal actions ===
     if (actionKey === 'R') {
       if (this.activeCrime) {
@@ -4327,6 +5450,28 @@ export class Indramayu3DEngine {
         this.localX = exitX;
         this.localY = exitY;
         this.callbacks.onExitVehicle(vid, vr ? vr.rx : exitX, vr ? vr.ry : exitY, this.localAngle);
+        return;
+      }
+
+      const miniEnt = this.findNearestMinimarketEntrance(84);
+      if (miniEnt && this.minimarketInterior) {
+        this.playerRig.animator?.playOneShot('interact', 0.1);
+        if (this.callbacks.onMinimarketTransition) {
+          this.callbacks.onMinimarketTransition(true, miniEnt.shopId, miniEnt.name);
+        } else {
+          this.enterMinimarket(miniEnt.shopId, miniEnt.name);
+        }
+        return;
+      }
+
+      const masjidEnt = this.findNearestMasjidEntrance(92);
+      if (masjidEnt && this.masjidInterior) {
+        this.playerRig.animator?.playOneShot('interact', 0.1);
+        if (this.callbacks.onMasjidTransition) {
+          this.callbacks.onMasjidTransition(true, masjidEnt.name);
+        } else {
+          this.enterMasjid(masjidEnt.name);
+        }
         return;
       }
 
@@ -4397,7 +5542,10 @@ export class Indramayu3DEngine {
       return;
     }
 
-    // === [F]: Interact / Talk / Buy / Activities / Missions / Attendance / Online Players ===
+    // === [F]: Interact / Talk / Buy / Activities / Missions / Attendance / Online Players / Catch Thief ===
+    if (this.tryCatchStreetThief()) {
+      return;
+    }
     if (!this.currentVehicleId) {
       this.playerRig.animator?.playOneShot('interact', 0.1);
     }
@@ -4451,6 +5599,42 @@ export class Indramayu3DEngine {
       return;
     }
 
+    const prop = this.findNearestProperty(102);
+    if (prop) {
+      this.callbacks.onOpenProperty?.(prop.id);
+      return;
+    }
+
+    const hosp = this.findNearestHospital(92);
+    if (hosp) {
+      this.callbacks.onOpenHospital?.(hosp.id);
+      return;
+    }
+
+    const gym = this.findNearestGym(92);
+    if (gym) {
+      this.callbacks.onOpenActivity?.({
+        id: gym.id,
+        kind: 'sport',
+        name: gym.name,
+        subtitle: 'Latihan kebugaran & cardio untuk stamina prima',
+        x: gym.x,
+        y: gym.y,
+      });
+      return;
+    }
+
+    const kar = this.findNearestKaraoke(92);
+    if (kar) {
+      this.callbacks.onOpenKaraoke?.(kar.id);
+      return;
+    }
+
+    if (Math.hypot(this.localX - HIDDEN_SPA_SPOT.x, this.localY - HIDDEN_SPA_SPOT.y) < 72) {
+      this.callbacks.onOpenHiddenVenue?.();
+      return;
+    }
+
     const ag = AGENCY_MAP[this.profile.agency] || AGENCY_MAP.pemda;
     if (Math.hypot(this.localX - ag.spawnX, this.localY - ag.spawnY) < 96) {
       if (this.callbacks.onOpenAttendanceStation) {
@@ -4464,9 +5648,65 @@ export class Indramayu3DEngine {
   }
 
   public triggerHorn(): void {
-    if (this.insideMall || this.insideMpp || this.insideOffice || !this.currentVehicleId || this.inputLocked) return;
+    if (
+      this.insideMall ||
+      this.insideMpp ||
+      this.insideOffice ||
+      this.insideMinimarket ||
+      this.insideMasjid ||
+      !this.currentVehicleId ||
+      this.inputLocked
+    ) {
+      return;
+    }
     gameAudio.playHorn();
     this.callbacks.onHorn(this.currentVehicleId);
+  }
+
+  private findNearestMinimarketEntrance(maxDist: number): MinimarketEntranceDef | null {
+    for (const m of MINIMARKET_ENTRANCES) {
+      if (Math.hypot(m.x - this.localX, m.y - this.localY) < maxDist) return m;
+    }
+    return null;
+  }
+
+  private findNearestMasjidEntrance(maxDist: number): LandmarkEntranceSpot | null {
+    for (const m of MASJID_ENTRANCES) {
+      if (Math.hypot(m.x - this.localX, m.y - this.localY) < maxDist) return m;
+    }
+    return null;
+  }
+
+  private findNearestProperty(maxDist: number): PropertyDef | null {
+    for (const p of PROPERTY_LISTINGS) {
+      const cx = p.x + p.w / 2;
+      const cy = p.y + p.h / 2;
+      if (Math.hypot(cx - this.localX, cy - this.localY) < maxDist + Math.max(p.w, p.h) * 0.4) {
+        return p;
+      }
+    }
+    return null;
+  }
+
+  private findNearestHospital(maxDist: number): LandmarkEntranceSpot | null {
+    for (const h of HOSPITAL_SPOTS) {
+      if (Math.hypot(h.x - this.localX, h.y - this.localY) < maxDist) return h;
+    }
+    return null;
+  }
+
+  private findNearestGym(maxDist: number): LandmarkEntranceSpot | null {
+    for (const g of GYM_SPOTS) {
+      if (Math.hypot(g.x - this.localX, g.y - this.localY) < maxDist) return g;
+    }
+    return null;
+  }
+
+  private findNearestKaraoke(maxDist: number): LandmarkEntranceSpot | null {
+    for (const k of KARAOKE_SPOTS) {
+      if (Math.hypot(k.x - this.localX, k.y - this.localY) < maxDist) return k;
+    }
+    return null;
   }
 
   private findNearestVehicle(maxDist: number): VehicleRig | null {
@@ -4603,7 +5843,7 @@ export class Indramayu3DEngine {
       this.cycleCameraMode();
       return;
     }
-    if (key === ' ' && !e.repeat && !this.insideMall && !this.insideMpp && !this.insideOffice && !this.currentVehicleId && this.playerJumpY <= 0.02) {
+    if (key === ' ' && !e.repeat && !this.isInsideAnyInterior() && !this.currentVehicleId && this.playerJumpY <= 0.02) {
       this.playerJumpVel = 7.4;
       this.playerRig.animator?.playOneShot('jump', 0.08);
     }
@@ -4696,11 +5936,21 @@ export class Indramayu3DEngine {
     this.mallInterior?.dispose();
     this.mppInterior?.dispose();
     this.officeInterior?.dispose();
+    this.minimarketInterior?.dispose();
+    this.masjidInterior?.dispose();
+    this.propertySignMats.forEach((m) => {
+      if (m.map) m.map.dispose();
+      m.dispose();
+    });
+    this.propertySignMats.clear();
     this.mallInterior = null;
+    this.minimarketInterior = null;
+    this.masjidInterior = null;
     this.playerRig.animator?.dispose();
     this.remoteRigs.forEach((rp) => rp.rig.animator?.dispose());
     for (const n of this.cityNpcs) n.rig.animator?.dispose();
     for (const pu of this.policeUnits) pu.rig?.animator?.dispose();
+    this.clearStreetEvent(false);
     if (this.rainLines) {
       this.rainLines.geometry.dispose();
       (this.rainLines.material as THREE.Material).dispose();
@@ -4792,7 +6042,12 @@ export class Indramayu3DEngine {
       this.playerRig.animator?.updateLocomotion(dt, this.localSpeed, angVel, false);
 
       this.mallInterior.update(dt, this.mallX, this.mallZ);
-      this.updateMallCamera(dt, wxIn, wyIn, wzIn);
+      this.updateInteriorCamera(dt, wxIn, wyIn, wzIn, {
+        origin: MALL_INTERIOR_ORIGIN,
+        halfW: MALL_HALF_W,
+        halfD: MALL_HALF_D,
+        wallH: 8.4,
+      });
       this.updateSpeechBubbles(nowMs);
 
       this.emitInteractionHints(false);
@@ -4841,7 +6096,12 @@ export class Indramayu3DEngine {
       this.playerRig.animator?.updateLocomotion(dt, this.localSpeed, angVel, false);
 
       this.mppInterior.update(dt, this.mppX, this.mppZ);
-      this.updateMallCamera(dt, wxIn, wyIn, wzIn);
+      this.updateInteriorCamera(dt, wxIn, wyIn, wzIn, {
+        origin: MPP_INTERIOR_ORIGIN,
+        halfW: MPP_HALF_W,
+        halfD: MPP_HALF_D,
+        wallH: 6.6,
+      });
       this.updateSpeechBubbles(nowMs);
       this.emitInteractionHints(false);
       if (this.lastKmh !== 0) {
@@ -4889,8 +6149,114 @@ export class Indramayu3DEngine {
       this.playerRig.animator?.updateLocomotion(dt, this.localSpeed, angVel, false);
 
       this.officeInterior.update(dt, this.officeX, this.officeZ);
-      this.updateMallCamera(dt, wxIn, wyIn, wzIn);
+      this.updateInteriorCamera(dt, wxIn, wyIn, wzIn, {
+        origin: OFFICE_INTERIOR_ORIGIN,
+        halfW: OFFICE_HALF_W,
+        halfD: OFFICE_HALF_D,
+        wallH: 6.2,
+      });
       this.updateSpeechBubbles(nowMs);
+      this.emitInteractionHints(false);
+      if (this.lastKmh !== 0) {
+        this.lastKmh = 0;
+        this.callbacks.onSpeedChange(0, null);
+      }
+      return;
+    }
+
+    // Minimarket Interior simulation (pauses outdoor traffic/rain/shadows)
+    if (this.insideMinimarket && this.minimarketInterior) {
+      const mag = Math.hypot(input.x, input.y);
+      const speed = (input.boost ? 6.8 : 4.6) * (this.profile.energy < 20 ? 0.8 : 1);
+      if (mag > 0.05) {
+        this.camera.getWorldDirection(_camFwd);
+        _camFwd.y = 0;
+        if (_camFwd.lengthSq() < 1e-6) _camFwd.set(0, 0, -1);
+        _camFwd.normalize();
+        _camRight.crossVectors(_camFwd, _worldUp).normalize();
+        const moveX = _camFwd.x * -input.y + _camRight.x * input.x;
+        const moveZ = _camFwd.z * -input.y + _camRight.z * input.x;
+        const ml = Math.hypot(moveX, moveZ) || 1;
+        const dx = (moveX / ml) * speed * dt;
+        const dz = (moveZ / ml) * speed * dt;
+        if (this.minimarketInterior.canWalkTo(this.miniX + dx, this.miniZ, 0.45)) this.miniX += dx;
+        if (this.minimarketInterior.canWalkTo(this.miniX, this.miniZ + dz, 0.45)) this.miniZ += dz;
+        const targetAngle = Math.atan2(moveZ / ml, moveX / ml);
+        this.miniAngle = lerpAngle(this.miniAngle, targetAngle, Math.min(1, dt * 12));
+        this.localSpeed = speed * 32 * mag;
+      } else {
+        this.localSpeed = 0;
+      }
+
+      const wxIn = MINIMARKET_INTERIOR_ORIGIN.x + this.miniX;
+      const wyIn = MINIMARKET_INTERIOR_ORIGIN.y;
+      const wzIn = MINIMARKET_INTERIOR_ORIGIN.z + this.miniZ;
+      this.playerRig.group.visible = true;
+      this.playerRig.group.scale.set(1, 1, 1);
+      this.playerRig.group.position.set(wxIn, wyIn, wzIn);
+      this.playerRig.group.rotation.y = -this.miniAngle;
+      this.playerRig.animator?.updateLocomotion(dt, this.localSpeed, 0, false);
+
+      this.minimarketInterior.update(dt);
+      this.updateInteriorCamera(dt, wxIn, wyIn, wzIn, {
+        origin: MINIMARKET_INTERIOR_ORIGIN,
+        halfW: MINIMARKET_HALF_W,
+        halfD: MINIMARKET_HALF_D,
+        wallH: MINIMARKET_WALL_H,
+      });
+      this.emitInteractionHints(false);
+      if (this.lastKmh !== 0) {
+        this.lastKmh = 0;
+        this.callbacks.onSpeedChange(0, null);
+      }
+      return;
+    }
+
+    // Masjid Interior simulation (Wudhu & serene Sholat kneel/sujud pose)
+    if (this.insideMasjid && this.masjidInterior) {
+      if (this.prayerAnimTimer > 0) {
+        this.prayerAnimTimer = Math.max(0, this.prayerAnimTimer - dt);
+        this.localSpeed = 0;
+      } else {
+        const mag = Math.hypot(input.x, input.y);
+        const speed = 4.2;
+        if (mag > 0.05) {
+          this.camera.getWorldDirection(_camFwd);
+          _camFwd.y = 0;
+          if (_camFwd.lengthSq() < 1e-6) _camFwd.set(0, 0, -1);
+          _camFwd.normalize();
+          _camRight.crossVectors(_camFwd, _worldUp).normalize();
+          const moveX = _camFwd.x * -input.y + _camRight.x * input.x;
+          const moveZ = _camFwd.z * -input.y + _camRight.z * input.x;
+          const ml = Math.hypot(moveX, moveZ) || 1;
+          const dx = (moveX / ml) * speed * dt;
+          const dz = (moveZ / ml) * speed * dt;
+          if (this.masjidInterior.canWalkTo(this.masjidX + dx, this.masjidZ, 0.48)) this.masjidX += dx;
+          if (this.masjidInterior.canWalkTo(this.masjidX, this.masjidZ + dz, 0.48)) this.masjidZ += dz;
+          const targetAngle = Math.atan2(moveZ / ml, moveX / ml);
+          this.masjidAngle = lerpAngle(this.masjidAngle, targetAngle, Math.min(1, dt * 11));
+          this.localSpeed = speed * 30 * mag;
+        } else {
+          this.localSpeed = 0;
+        }
+      }
+
+      const wxIn = MASJID_INTERIOR_ORIGIN.x + this.masjidX;
+      const wyIn = MASJID_INTERIOR_ORIGIN.y - (this.prayerAnimTimer > 0 ? 0.36 * Math.sin(Math.min(1, this.prayerAnimTimer) * Math.PI * 0.5) : 0);
+      const wzIn = MASJID_INTERIOR_ORIGIN.z + this.masjidZ;
+      this.playerRig.group.visible = true;
+      this.playerRig.group.scale.set(1, this.prayerAnimTimer > 0 ? 0.72 : 1, 1);
+      this.playerRig.group.position.set(wxIn, wyIn, wzIn);
+      this.playerRig.group.rotation.y = -this.masjidAngle;
+      this.playerRig.animator?.updateLocomotion(dt, this.localSpeed, 0, false);
+
+      this.masjidInterior.update(dt);
+      this.updateInteriorCamera(dt, wxIn, MASJID_INTERIOR_ORIGIN.y, wzIn, {
+        origin: MASJID_INTERIOR_ORIGIN,
+        halfW: MASJID_HALF_W,
+        halfD: MASJID_HALF_D,
+        wallH: MASJID_WALL_H,
+      });
       this.emitInteractionHints(false);
       if (this.lastKmh !== 0) {
         this.lastKmh = 0;
@@ -5258,15 +6624,15 @@ export class Indramayu3DEngine {
           this.waypointRoute = computeRoadRoute(this.localX, this.localY, this.waypoint.x, this.waypoint.y);
           this.lastRouteCalcTs = nowMs;
         }
-        const wpPulse = 0.9 + Math.sin(this.elapsed * 5) * 0.14;
+        const wpPulse = 0.94 + Math.sin(this.elapsed * 3.8) * 0.08;
         this.waypointBeaconGroup.scale.set(wpPulse, 1, wpPulse);
 
         const nextNode = this.waypointRoute[1] || this.waypoint;
         const dirAngle = Math.atan2(nextNode.y - this.localY, nextNode.x - this.localX);
-        const arrowDist = this.currentVehicleId ? 68 : 42;
+        const arrowDist = this.currentVehicleId ? 54 : 34;
         this.waypointArrow.position.set(
           wx(this.localX + Math.cos(dirAngle) * arrowDist),
-          3.4 + Math.sin(this.elapsed * 5) * 0.28,
+          2.65 + Math.sin(this.elapsed * 4.2) * 0.16,
           wz(this.localY + Math.sin(dirAngle) * arrowDist)
         );
         this.waypointArrow.rotation.y = -dirAngle + Math.PI / 2;
@@ -5368,6 +6734,9 @@ export class Indramayu3DEngine {
       this.emitPoliceEscape(null);
     }
 
+    // Autonomous real-life street event (Copet / Maling + Police Chase)
+    this.updateStreetEvent(dt, nowMs);
+
     // Throttled network sync (~15 Hz)
     if (nowMs - this.lastSyncTs > 66) {
       this.lastSyncTs = nowMs;
@@ -5461,34 +6830,97 @@ export class Indramayu3DEngine {
     this.camera.lookAt(this.camLookCurrent);
   }
 
-  private updateMallCamera(dt: number, px: number, py: number, pz: number): void {
+  private computeInteriorCameraTarget(
+    px: number,
+    py: number,
+    pz: number,
+    bounds: { origin: THREE.Vector3; halfW: number; halfD: number; wallH: number },
+    outPos: THREE.Vector3,
+    outLook: THREE.Vector3
+  ): void {
     const yaw = this.orbitYawOffset;
-    const pitch = THREE.MathUtils.clamp(this.orbitPitch, 0.14, 0.72);
-    const desiredDist = 5.6;
+    const pitch = THREE.MathUtils.clamp(this.orbitPitch, 0.14, 0.52);
+    // Comfortable third-person indoor framing (4.9m back, ~2.2–2.5m elevated) looking ahead into the room
+    const desiredDist = 4.9;
     const horiz = desiredDist * Math.cos(pitch);
-    const cy = py + Math.max(1.85, desiredDist * Math.sin(pitch) + 1.45);
+    const margin = 0.55;
     const cx = THREE.MathUtils.clamp(
       px - Math.sin(yaw) * horiz,
-      MALL_INTERIOR_ORIGIN.x - 13.0,
-      MALL_INTERIOR_ORIGIN.x + 13.0
+      bounds.origin.x - bounds.halfW + margin,
+      bounds.origin.x + bounds.halfW - margin
     );
     const cz = THREE.MathUtils.clamp(
       pz + Math.cos(yaw) * horiz,
-      MALL_INTERIOR_ORIGIN.z - 9.6,
-      MALL_INTERIOR_ORIGIN.z + 10.2
+      bounds.origin.z - bounds.halfD + margin,
+      bounds.origin.z + bounds.halfD - margin
     );
-    _desiredCam.set(cx, cy, cz);
-    _camLookAt.set(px, py + 1.55, pz);
+    const cy = THREE.MathUtils.clamp(
+      py + THREE.MathUtils.clamp(desiredDist * Math.sin(pitch) + 1.1, 2.05, 2.55),
+      bounds.origin.y + 1.5,
+      bounds.origin.y + bounds.wallH - 0.55
+    );
+    outPos.set(cx, cy, cz);
 
+    // Aim slightly ahead of the character toward the room center so camera never stares into the back of their head
+    const lookAhead = 2.4;
+    const lx = THREE.MathUtils.clamp(
+      px + Math.sin(yaw) * lookAhead,
+      bounds.origin.x - bounds.halfW + 0.8,
+      bounds.origin.x + bounds.halfW - 0.8
+    );
+    const lz = THREE.MathUtils.clamp(
+      pz - Math.cos(yaw) * lookAhead,
+      bounds.origin.z - bounds.halfD + 0.8,
+      bounds.origin.z + bounds.halfD - 0.8
+    );
+    outLook.set(lx, py + 1.55, lz);
+  }
+
+  private snapInteriorCamera(
+    px: number,
+    py: number,
+    pz: number,
+    bounds: { origin: THREE.Vector3; halfW: number; halfD: number; wallH: number }
+  ): void {
+    this.camera.near = 0.15;
+    this.camera.fov = 56;
+    this.camera.updateProjectionMatrix();
+    this.computeInteriorCameraTarget(px, py, pz, bounds, this.camPosCurrent, this.camLookCurrent);
+    this.camera.position.copy(this.camPosCurrent);
+    this.camera.lookAt(this.camLookCurrent);
+    this.camera.updateMatrixWorld();
+  }
+
+  private updateInteriorCamera(
+    dt: number,
+    px: number,
+    py: number,
+    pz: number,
+    bounds: { origin: THREE.Vector3; halfW: number; halfD: number; wallH: number }
+  ): void {
+    this.computeInteriorCameraTarget(px, py, pz, bounds, _desiredCam, _camLookAt);
+    const margin = 0.55;
     this.camPosCurrent.set(
-      THREE.MathUtils.damp(this.camPosCurrent.x, _desiredCam.x, 8, dt),
-      THREE.MathUtils.damp(this.camPosCurrent.y, _desiredCam.y, 8, dt),
-      THREE.MathUtils.damp(this.camPosCurrent.z, _desiredCam.z, 8, dt)
+      THREE.MathUtils.clamp(
+        THREE.MathUtils.damp(this.camPosCurrent.x, _desiredCam.x, 10, dt),
+        bounds.origin.x - bounds.halfW + margin,
+        bounds.origin.x + bounds.halfW - margin
+      ),
+      THREE.MathUtils.clamp(
+        THREE.MathUtils.damp(this.camPosCurrent.y, _desiredCam.y, 10, dt),
+        bounds.origin.y + 1.5,
+        bounds.origin.y + bounds.wallH - 0.55
+      ),
+      THREE.MathUtils.clamp(
+        THREE.MathUtils.damp(this.camPosCurrent.z, _desiredCam.z, 10, dt),
+        bounds.origin.z - bounds.halfD + margin,
+        bounds.origin.z + bounds.halfD - margin
+      )
     );
     this.camLookCurrent.set(
-      THREE.MathUtils.damp(this.camLookCurrent.x, _camLookAt.x, 9, dt),
-      THREE.MathUtils.damp(this.camLookCurrent.y, _camLookAt.y, 9, dt),
-      THREE.MathUtils.damp(this.camLookCurrent.z, _camLookAt.z, 9, dt)
+      THREE.MathUtils.damp(this.camLookCurrent.x, _camLookAt.x, 11, dt),
+      THREE.MathUtils.damp(this.camLookCurrent.y, _camLookAt.y, 11, dt),
+      THREE.MathUtils.damp(this.camLookCurrent.z, _camLookAt.z, 11, dt)
     );
     this.camera.position.copy(this.camPosCurrent);
     this.camera.lookAt(this.camLookCurrent);
@@ -5559,13 +6991,56 @@ export class Indramayu3DEngine {
       return hints;
     }
 
+    if (this.insideMinimarket && this.minimarketInterior) {
+      if (this.minimarketInterior.isNearExit(this.miniX, this.miniZ)) {
+        hints.push({ key: 'E', kind: 'minimarket_exit', label: 'Keluar Minimarket' });
+      }
+      if (this.minimarketInterior.isNearCashier(this.miniX, this.miniZ)) {
+        hints.push({
+          key: 'F',
+          kind: 'minimarket_cashier',
+          label: `Bayar / Belanja · ${this.activeMinimarketName}`,
+          shopId: this.activeMinimarketBrand,
+        });
+      }
+      return hints;
+    }
+
+    if (this.insideMasjid && this.masjidInterior) {
+      if (this.masjidInterior.isNearExit(this.masjidX, this.masjidZ)) {
+        hints.push({ key: 'E', kind: 'masjid_exit', label: 'Keluar Masjid' });
+      }
+      if (this.masjidInterior.isNearWudhu(this.masjidX, this.masjidZ)) {
+        hints.push({ key: 'F', kind: 'masjid_wudhu', label: 'Wudhu · Bersihkan Diri' });
+      } else if (this.masjidInterior.isNearPrayerHall(this.masjidX, this.masjidZ)) {
+        hints.push({ key: 'F', kind: 'masjid_sholat', label: 'Sholat · Pulihkan Stamina & Tenang' });
+      }
+      return hints;
+    }
+
     // [E] Enter / Exit doors, buildings, hiding spots, vehicles
     if (this.currentVehicleId) {
       hints.push({ key: 'E', kind: 'vehicle', label: 'Keluar Kendaraan · H Klakson', vehicleId: this.currentVehicleId });
     } else {
-      const place = this.findNearestPlace(86);
-      const wpEnt = !place ? this.findNearestWorkplaceEntrance(96) : null;
-      if (place) {
+      const miniEnt = this.findNearestMinimarketEntrance(84);
+      const masjidEnt = !miniEnt ? this.findNearestMasjidEntrance(92) : null;
+      const place = !miniEnt && !masjidEnt ? this.findNearestPlace(86) : null;
+      const wpEnt = !miniEnt && !masjidEnt && !place ? this.findNearestWorkplaceEntrance(96) : null;
+      if (miniEnt) {
+        hints.push({
+          key: 'E',
+          kind: 'minimarket_enter',
+          label: `Masuk ${miniEnt.name}`,
+          shopId: miniEnt.shopId,
+        });
+      } else if (masjidEnt) {
+        hints.push({
+          key: 'E',
+          kind: 'masjid_enter',
+          label: `Masuk ${masjidEnt.name}`,
+          venueId: masjidEnt.id,
+        });
+      } else if (place) {
         hints.push({ key: 'E', kind: 'shop', label: `Masuk ${place.name}`, shopId: place.shopId });
       } else if (wpEnt) {
         hints.push({
@@ -5612,9 +7087,16 @@ export class Indramayu3DEngine {
       }
     }
 
-    // [F] Interact / Talk / Buy / Activities / Missions / Attendance / Online Players
+    // [F] Interact / Talk / Buy / Activities / Missions / Attendance / Online Players / Catch Thief
     let addedF = false;
-    if (this.activeSideQuest) {
+    if (this.streetEvent) {
+      const td = Math.hypot(this.streetEvent.thief.x - this.localX, this.streetEvent.thief.y - this.localY);
+      if (td < 82) {
+        hints.push({ key: 'F', kind: 'street_thief', label: 'Tangkap Copet! (+Hadiah)' });
+        addedF = true;
+      }
+    }
+    if (!addedF && this.activeSideQuest) {
       const d = Math.hypot(this.localX - this.activeSideQuest.targetX, this.localY - this.activeSideQuest.targetY);
       if (d < 105) {
         hints.push({ key: 'F', kind: 'sidequest_complete', label: `Antar · ${this.activeSideQuest.targetName}` });
@@ -5666,6 +7148,50 @@ export class Indramayu3DEngine {
         } else {
           hints.push({ key: 'F', kind: 'npc', label: `Bicara · ${npc.def.name}`, npcId: npc.def.id });
         }
+        addedF = true;
+      }
+    }
+    if (!addedF && !this.currentVehicleId) {
+      const prop = this.findNearestProperty(102);
+      if (prop) {
+        const own = this.propertyOwners[prop.id];
+        hints.push({
+          key: 'F',
+          kind: 'property',
+          label: own
+            ? own.isPlayer
+              ? `Rumahku · ${prop.name}`
+              : `Milik ${own.ownerName}`
+            : `Beli ${prop.kind === 'land' ? 'Tanah' : 'Rumah'} · ${formatRupiah(prop.price)}`,
+          propertyId: prop.id,
+        });
+        addedF = true;
+      }
+    }
+    if (!addedF && !this.currentVehicleId) {
+      const hosp = this.findNearestHospital(92);
+      if (hosp) {
+        hints.push({ key: 'F', kind: 'hospital', label: `Berobat · ${hosp.shortLabel}`, venueId: hosp.id });
+        addedF = true;
+      }
+    }
+    if (!addedF && !this.currentVehicleId) {
+      const gym = this.findNearestGym(92);
+      if (gym) {
+        hints.push({ key: 'F', kind: 'gym', label: `Latihan · ${gym.name}`, venueId: gym.id });
+        addedF = true;
+      }
+    }
+    if (!addedF && !this.currentVehicleId) {
+      const kar = this.findNearestKaraoke(92);
+      if (kar) {
+        hints.push({ key: 'F', kind: 'karaoke', label: `Karaoke · ${kar.name}`, venueId: kar.id });
+        addedF = true;
+      }
+    }
+    if (!addedF && !this.currentVehicleId) {
+      if (Math.hypot(this.localX - HIDDEN_SPA_SPOT.x, this.localY - HIDDEN_SPA_SPOT.y) < 72) {
+        hints.push({ key: 'F', kind: 'hidden_spa', label: 'Masuk Gang Sepi · ???' });
         addedF = true;
       }
     }
@@ -5724,51 +7250,72 @@ export class Indramayu3DEngine {
 
     const w = mc.width;
     const h = mc.height;
-    // Uniform aspect-preserving scale + centered offset so 1:1 world proportions never stretch
-    const s = Math.min(w / WORLD_WIDTH, h / WORLD_HEIGHT);
-    const ox = (w - WORLD_WIDTH * s) / 2;
-    const oy = (h - WORLD_HEIGHT * s) / 2;
-    const mx = (x: number) => ox + x * s;
-    const my = (y: number) => oy + y * s;
-    const drawCenteredRect = (x: number, y: number, rw: number, rh: number, minW: number, minH: number) => {
-      const dw = Math.max(minW, rw * s);
-      const dh = Math.max(minH, rh * s);
-      ctx.fillRect(mx(x + rw / 2) - dw / 2, my(y + rh / 2) - dh / 2, dw, dh);
-      return { cx: mx(x + rw / 2), cy: my(y + rh / 2), dw, dh };
-    };
+    const cx = w / 2;
+    const cy = h / 2;
 
-    ctx.fillStyle = '#0f1b15';
+    const pAngle = this.insideMall
+      ? this.mallAngle
+      : this.insideMpp
+        ? this.mppAngle
+        : this.insideOffice
+          ? this.officeAngle
+          : this.insideMinimarket
+            ? this.miniAngle
+            : this.insideMasjid
+              ? this.masjidAngle
+              : this.localAngle;
+    const pX = this.insideMall
+      ? this.savedOutdoorPos.x
+      : this.insideMpp
+        ? this.savedMppOutdoorPos.x
+        : this.insideOffice
+          ? this.savedOfficeOutdoorPos.x
+          : this.insideMinimarket
+            ? this.savedMiniOutdoorPos.x
+            : this.insideMasjid
+              ? this.savedMasjidOutdoorPos.x
+              : this.localX;
+    const pY = this.insideMall
+      ? this.savedOutdoorPos.y
+      : this.insideMpp
+        ? this.savedMppOutdoorPos.y
+        : this.insideOffice
+          ? this.savedOfficeOutdoorPos.y
+          : this.insideMinimarket
+            ? this.savedMiniOutdoorPos.y
+            : this.insideMasjid
+              ? this.savedMasjidOutdoorPos.y
+              : this.localY;
+
+    // 1:1 uniform player-centered radar scale (toggleable zoom 1x / 2x)
+    const s = (this.minimapZoom === 2 ? 0.24 : 0.13) * (w / 200);
+    const mx = (x: number) => cx + (x - pX) * s;
+    const my = (y: number) => cy + (y - pY) * s;
+
+    // Clean solid high-contrast background
+    ctx.fillStyle = '#0f1722';
     ctx.fillRect(0, 0, w, h);
 
-    // Map terrain bounds
-    ctx.fillStyle = '#1b2b20';
+    // City terrain landmass
+    ctx.fillStyle = '#1b2634';
     ctx.fillRect(mx(0), my(0), WORLD_WIDTH * s, WORLD_HEIGHT * s);
 
-    // Parks / green plazas
-    ctx.fillStyle = '#1f5132';
+    // Parks / green areas
+    ctx.fillStyle = '#22543d';
     for (const pk of PARKS) {
       ctx.fillRect(mx(pk.x), my(pk.y), pk.w * s, pk.h * s);
     }
 
-    // Sandy Beach & Java Sea (Pantai Karangsong)
-    ctx.fillStyle = '#c8ab6f';
+    // Beach & Java Sea (Pantai Karangsong)
+    ctx.fillStyle = '#bda16a';
     ctx.fillRect(mx(BEACH_ZONE.x), my(0), BEACH_ZONE.w * s, WORLD_HEIGHT * s);
-    ctx.fillStyle = '#1b7a9e';
+    ctx.fillStyle = '#14668a';
     ctx.fillRect(mx(SEA_SHORE_X), my(0), (WORLD_WIDTH - SEA_SHORE_X) * s, WORLD_HEIGHT * s);
 
-    // Railway track line (Stasiun Jatibarang)
-    ctx.strokeStyle = '#94a3b8';
-    ctx.lineWidth = 1.6;
-    ctx.setLineDash([4, 3]);
-    ctx.beginPath();
-    ctx.moveTo(mx(0), my(RAILWAY_Y));
-    ctx.lineTo(mx(SEA_SHORE_X), my(RAILWAY_Y));
-    ctx.stroke();
-    ctx.setLineDash([]);
-
     // River (Sungai Cimanuk)
-    ctx.strokeStyle = '#1d7593';
+    ctx.strokeStyle = '#14668a';
     ctx.lineWidth = Math.max(4, RIVER_HALF_WIDTH * 2 * s);
+    ctx.lineCap = 'round';
     ctx.beginPath();
     for (let y = 0; y <= WORLD_HEIGHT; y += 80) {
       const rx = mx(RIVER_CENTER_X(y));
@@ -5779,168 +7326,255 @@ export class Indramayu3DEngine {
 
     // Pier
     ctx.fillStyle = '#9a6b39';
-    drawCenteredRect(PIER_RECT.x, PIER_RECT.y, PIER_RECT.w, PIER_RECT.h, 7, 3.5);
+    ctx.fillRect(mx(PIER_RECT.x), my(PIER_RECT.y), Math.max(6, PIER_RECT.w * s), Math.max(3, PIER_RECT.h * s));
 
-    // Roads & bridges
-    ctx.fillStyle = '#3f4756';
+    // High-contrast Roads: subtle white edge border underneath dark gray asphalt
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.5)';
     for (const r of ROADS) {
-      ctx.fillRect(mx(r.x), my(r.y), Math.max(1.5, r.w * s), Math.max(1.5, r.h * s));
+      ctx.fillRect(mx(r.x) - 1, my(r.y) - 1, r.w * s + 2, r.h * s + 2);
     }
-    ctx.fillStyle = '#64748b';
+    ctx.fillStyle = '#2f3947';
+    for (const r of ROADS) {
+      ctx.fillRect(mx(r.x), my(r.y), r.w * s, r.h * s);
+    }
+    // Subtle center dashed lane hints at closer zoom
+    if (this.minimapZoom === 2) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = 0.8;
+      ctx.setLineDash([4, 5]);
+      for (const r of ROADS) {
+        ctx.beginPath();
+        if (r.w > r.h) {
+          ctx.moveTo(mx(r.x), my(r.y + r.h / 2));
+          ctx.lineTo(mx(r.x + r.w), my(r.y + r.h / 2));
+        } else {
+          ctx.moveTo(mx(r.x + r.w / 2), my(r.y));
+          ctx.lineTo(mx(r.x + r.w / 2), my(r.y + r.h));
+        }
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
+
+    // Bridges & parking lots
+    ctx.fillStyle = '#475569';
     for (const br of BRIDGES) {
       ctx.fillRect(mx(br.x), my(br.y), Math.max(3, br.w * s), Math.max(2, br.h * s));
     }
-
-    // Parking lots
-    ctx.fillStyle = '#293548';
+    ctx.fillStyle = '#253041';
     for (const pk of PARKING_LOTS) {
       ctx.fillRect(mx(pk.x), my(pk.y), pk.w * s, pk.h * s);
     }
 
-    // Bunderan Mangga ring
-    ctx.fillStyle = '#334155';
+    // Bunderan Mangga
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.5)';
+    ctx.lineWidth = 1.2;
+    ctx.fillStyle = '#2f3947';
     ctx.beginPath();
     ctx.arc(mx(BUNDERAN_MANGGA.x), my(BUNDERAN_MANGGA.y), BUNDERAN_MANGGA.outerR * s, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
     ctx.fillStyle = '#f59e0b';
     ctx.beginPath();
     ctx.arc(mx(BUNDERAN_MANGGA.x), my(BUNDERAN_MANGGA.y), Math.max(2.6, BUNDERAN_MANGGA.innerR * s), 0, Math.PI * 2);
     ctx.fill();
 
-    // Distinct centered building shapes for ALL landmark types
+    // Railway line
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(mx(0), my(RAILWAY_Y));
+    ctx.lineTo(mx(SEA_SHORE_X), my(RAILWAY_Y));
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Distinct filled building footprints with crisp outlines
     for (const b of BUILDINGS) {
+      const bx = mx(b.x);
+      const by = my(b.y);
+      const bw = Math.max(2, b.w * s);
+      const bh = Math.max(2, b.h * s);
+      if (bx + bw < -8 || bx > w + 8 || by + bh < -8 || by > h + 8) continue;
+
       if (b.agencyId) {
         ctx.fillStyle = AGENCY_MAP[b.agencyId].color;
-        drawCenteredRect(b.x, b.y, b.w, b.h, 4.5, 4.5);
       } else if (b.kind === 'mpp') {
         ctx.fillStyle = '#0284c7';
-        drawCenteredRect(b.x, b.y, b.w, b.h, 6, 4.5);
       } else if (b.kind === 'bank') {
-        ctx.fillStyle = '#00529c';
-        const r = drawCenteredRect(b.x, b.y, b.w, b.h, 5.5, 5.5);
-        ctx.strokeStyle = '#f37021';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(r.cx - r.dw / 2, r.cy - r.dh / 2, r.dw, r.dh);
+        ctx.fillStyle = '#1d4ed8';
       } else if (b.kind === 'fish_market') {
         ctx.fillStyle = '#06b6d4';
-        drawCenteredRect(b.x, b.y, b.w, b.h, 6, 4.5);
       } else if (b.kind === 'mall') {
         ctx.fillStyle = '#ec4899';
-        drawCenteredRect(b.x, b.y, b.w, b.h, 6, 5);
       } else if (b.kind === 'swalayan') {
         ctx.fillStyle = '#38bdf8';
-        drawCenteredRect(b.x, b.y, b.w, b.h, 5, 4.5);
       } else if (b.kind === 'cafe' || b.kind === 'showroom') {
         ctx.fillStyle = '#f59e0b';
-        drawCenteredRect(b.x, b.y, b.w, b.h, 4, 4);
       } else if (b.kind === 'mosque') {
         ctx.fillStyle = '#10b981';
-        drawCenteredRect(b.x, b.y, b.w, b.h, 5, 5);
       } else if (b.kind === 'sport_center') {
         ctx.fillStyle = '#16a34a';
-        const r = drawCenteredRect(b.x, b.y, b.w, b.h, 7, 5);
-        ctx.strokeStyle = '#b45309';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(r.cx - r.dw / 2, r.cy - r.dh / 2, r.dw, r.dh);
       } else if (b.kind === 'minimarket') {
         ctx.fillStyle =
           b.shopId === 'alfamart' ? '#ef4444' : b.shopId === 'indomaret' ? '#2563eb' : '#14b8a6';
-        drawCenteredRect(b.x, b.y, b.w, b.h, 4, 4);
       } else if (b.housingId) {
-        ctx.fillStyle = b.housingId === this.profile.housingId ? '#a855f7' : '#64748b';
-        drawCenteredRect(b.x, b.y, b.w, b.h, 3.5, 3.5);
+        ctx.fillStyle = b.housingId === this.profile.housingId ? '#a855f7' : '#7c3aed';
       } else if (b.kind === 'station') {
         ctx.fillStyle = '#ea580c';
-        drawCenteredRect(b.x, b.y, b.w, b.h, 9, 4.5);
+      } else if (b.kind === 'hospital') {
+        ctx.fillStyle = '#0d9488';
+      } else if (b.kind === 'gym') {
+        ctx.fillStyle = '#84cc16';
+      } else if (b.kind === 'karaoke') {
+        ctx.fillStyle = '#c026d3';
+      } else if (b.kind === 'hidden_spa') {
+        // Deliberately blended in as a plain muted block — NO map icon or highlight!
+        ctx.fillStyle = '#3d4c61';
       } else if (b.kind === 'house') {
-        ctx.fillStyle = '#475569';
-        drawCenteredRect(b.x, b.y, b.w, b.h, 2, 2);
+        ctx.fillStyle = '#3d4c61';
       } else {
-        ctx.fillStyle = '#64748b';
-        drawCenteredRect(b.x, b.y, b.w, b.h, 2.5, 2.5);
+        ctx.fillStyle = '#4f5f76';
       }
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeStyle = b.kind === 'bank' ? '#f97316' : 'rgba(15,23,42,0.75)';
+      ctx.lineWidth = b.kind === 'bank' ? 1.3 : 0.7;
+      ctx.strokeRect(bx, by, bw, bh);
     }
 
-    // Crisp micro-labels for key Indramayu landmarks
-    ctx.font = 'bold 6.5px sans-serif';
+    // Crisp color-coded landmark badges with readable labels (b_hidden_spa intentionally omitted!)
+    const badges: Array<{ txt: string; x: number; y: number; bg: string; fg: string }> = [
+      { txt: 'KPU', x: 1060, y: 1980, bg: '#dc2626', fg: '#ffffff' },
+      { txt: 'BRI', x: 1002, y: 2410, bg: '#00529c', fg: '#fed7aa' },
+      { txt: 'Mall', x: 1945, y: 1000, bg: '#db2777', fg: '#ffffff' },
+      { txt: 'MPP', x: 1026, y: 142, bg: '#0284c7', fg: '#ffffff' },
+      { txt: 'Ikan', x: 3594, y: 1585, bg: '#0891b2', fg: '#ffffff' },
+      { txt: 'Mini', x: 248, y: 1026, bg: '#ef4444', fg: '#ffffff' },
+      { txt: 'Mini', x: 2010, y: 564, bg: '#2563eb', fg: '#ffffff' },
+      { txt: 'Sport', x: 1468, y: 268, bg: '#16a34a', fg: '#ffffff' },
+      { txt: 'Sport', x: 1470, y: 1425, bg: '#16a34a', fg: '#ffffff' },
+      { txt: 'Masjid', x: 1008, y: 1370, bg: '#059669', fg: '#ffffff' },
+    ];
+    for (const hs of HOSPITAL_SPOTS) {
+      badges.push({ txt: 'RS', x: hs.x, y: hs.y, bg: '#0d9488', fg: '#ffffff' });
+    }
+    for (const gs of GYM_SPOTS) {
+      badges.push({ txt: 'Gym', x: gs.x, y: gs.y, bg: '#65a30d', fg: '#ffffff' });
+    }
+    for (const ks of KARAOKE_SPOTS) {
+      badges.push({ txt: 'K', x: ks.x, y: ks.y, bg: '#a21caf', fg: '#fef08a' });
+    }
+    for (const p of PROPERTY_LISTINGS) {
+      const own = this.propertyOwners[p.id];
+      badges.push({
+        txt: own ? (own.isPlayer ? 'Milik' : 'Terjual') : p.kind === 'land' ? 'Tanah' : 'Rumah',
+        x: p.x + p.w / 2,
+        y: p.y + p.h / 2,
+        bg: own ? (own.isPlayer ? '#10b981' : '#475569') : '#d97706',
+        fg: '#ffffff',
+      });
+    }
+    for (const hOpt of HOUSING_OPTIONS) {
+      badges.push({
+        txt: hOpt.id === this.profile.housingId ? 'Kost*' : 'Kost',
+        x: hOpt.x,
+        y: hOpt.y,
+        bg: '#7c3aed',
+        fg: '#ffffff',
+      });
+    }
+
+    ctx.font = 'bold 8.5px "Plus Jakarta Sans", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const microLabels: Array<{ txt: string; x: number; y: number; color: string }> = [
-      { txt: 'MPP', x: 1026, y: 142, color: '#bae6fd' },
-      { txt: 'GOR', x: 1468, y: 145, color: '#bbf7d0' },
-      { txt: 'MALL', x: 1945, y: 1000, color: '#fbcfe8' },
-      { txt: 'KPU', x: 1060, y: 1980, color: '#fecaca' },
-      { txt: 'BRI', x: 1002, y: 2410, color: '#fed7aa' },
-      { txt: 'IKAN', x: 3594, y: 1585, color: '#a5f3fc' },
-    ];
-    for (const ml of microLabels) {
-      ctx.fillStyle = 'rgba(15,23,42,0.75)';
-      ctx.fillText(ml.txt, mx(ml.x) + 0.5, my(ml.y) + 0.5);
-      ctx.fillStyle = ml.color;
-      ctx.fillText(ml.txt, mx(ml.x), my(ml.y));
+    for (const b of badges) {
+      const bx = mx(b.x);
+      const by = my(b.y);
+      if (bx < 12 || bx > w - 12 || by < 10 || by > h - 10) continue;
+      const tw = ctx.measureText(b.txt).width + 6;
+      ctx.fillStyle = b.bg;
+      ctx.fillRect(bx - tw / 2, by - 5.5, tw, 11);
+      ctx.strokeStyle = 'rgba(15,23,42,0.85)';
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(bx - tw / 2, by - 5.5, tw, 11);
+      ctx.fillStyle = b.fg;
+      ctx.fillText(b.txt, bx, by + 0.3);
     }
 
-    // Hiding spot pins (purple) & Activity spot pins (cyan fishing / green sport)
+    // Hiding & activity pins
     for (const hs of HIDING_SPOTS) {
+      const hx = mx(hs.x);
+      const hy = my(hs.y);
+      if (hx < -4 || hx > w + 4 || hy < -4 || hy > h + 4) continue;
       ctx.fillStyle = '#a855f7';
-      ctx.fillRect(mx(hs.x) - 1.5, my(hs.y) - 1.5, 3, 3);
-    }
-    for (const act of ACTIVITY_SPOTS) {
-      ctx.fillStyle = act.kind === 'fishing' ? '#06b6d4' : '#22c55e';
-      ctx.beginPath();
-      ctx.arc(mx(act.x), my(act.y), 2.5, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillRect(hx - 2, hy - 2, 4, 4);
     }
 
-    // Event marker
-    if (this.worldEvent.x && this.worldEvent.y) {
-      ctx.strokeStyle = this.worldEvent.kind === 'kerusuhan' ? '#ef4444' : '#f59e0b';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.arc(mx(this.worldEvent.x), my(this.worldEvent.y), 4.5, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    // Remote players
-    this.remoteRigs.forEach((rp) => {
-      ctx.fillStyle = '#38bdf8';
-      ctx.beginPath();
-      ctx.arc(mx(rp.rx), my(rp.ry), 2.6, 0, Math.PI * 2);
-      ctx.fill();
-    });
-
-    // Mission, Crime, Side Quest & Police dots on minimap
+    // Mission / Crime / SideQuest / Remote players
     if (this.activeMission) {
       ctx.fillStyle = '#f59e0b';
       ctx.beginPath();
-      ctx.arc(mx(this.activeMission.targetX), my(this.activeMission.targetY), 3.4, 0, Math.PI * 2);
+      ctx.arc(mx(this.activeMission.targetX), my(this.activeMission.targetY), 4.2, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1;
+      ctx.stroke();
     }
     if (this.activeCrime) {
       ctx.fillStyle = '#ef4444';
       ctx.beginPath();
-      ctx.arc(mx(this.activeCrime.targetX), my(this.activeCrime.targetY), 3.6, 0, Math.PI * 2);
+      ctx.arc(mx(this.activeCrime.targetX), my(this.activeCrime.targetY), 4.4, 0, Math.PI * 2);
       ctx.fill();
     }
     if (this.activeSideQuest) {
       ctx.fillStyle = '#10b981';
       ctx.beginPath();
-      ctx.arc(mx(this.activeSideQuest.targetX), my(this.activeSideQuest.targetY), 3.4, 0, Math.PI * 2);
+      ctx.arc(mx(this.activeSideQuest.targetX), my(this.activeSideQuest.targetY), 4.0, 0, Math.PI * 2);
       ctx.fill();
     }
+    this.remoteRigs.forEach((rp) => {
+      const rx = mx(rp.rx);
+      const ry = my(rp.ry);
+      if (rx < -4 || rx > w + 4 || ry < -4 || ry > h + 4) return;
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(rx, ry, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Live Autonomous Street Event (Thief + Police blips)
+    if (this.streetEvent) {
+      const tx = mx(this.streetEvent.thief.x);
+      const ty = my(this.streetEvent.thief.y);
+      ctx.fillStyle = '#f97316';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      for (const off of this.streetEvent.officers) {
+        ctx.fillStyle = Math.sin(this.elapsed * 16 + off.phase) > 0 ? '#ef4444' : '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(mx(off.x), my(off.y), 3.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Active police chase dots
     for (const pu of this.policeUnits) {
       ctx.fillStyle = Math.sin(this.elapsed * 14) > 0 ? '#ef4444' : '#38bdf8';
       ctx.beginPath();
-      ctx.arc(mx(pu.x), my(pu.y), 3.4, 0, Math.PI * 2);
+      ctx.arc(mx(pu.x), my(pu.y), 3.8, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Active GPS Waypoint Route Line & Pulsing Target Pin
+    // Active GPS Waypoint Route Line & Target Pin
     if (this.waypoint && this.waypointRoute.length >= 2) {
       ctx.save();
-      ctx.strokeStyle = '#22d3ee';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([3.5, 2.5]);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([4.5, 3]);
       ctx.beginPath();
       this.waypointRoute.forEach((pt, idx) => {
         if (idx === 0) ctx.moveTo(mx(pt.x), my(pt.y));
@@ -5948,54 +7582,49 @@ export class Indramayu3DEngine {
       });
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = '#22d3ee';
+      ctx.fillStyle = '#38bdf8';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(mx(this.waypoint.x), my(this.waypoint.y), 3.2 + Math.sin(this.elapsed * 6) * 0.7, 0, Math.PI * 2);
+      ctx.arc(mx(this.waypoint.x), my(this.waypoint.y), 4, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
       ctx.restore();
     }
 
-    // Accurate real-time player position & facing direction arrow (+X = angle 0, +Y/+Z = South)
-    const pAngle = this.insideMall
-      ? this.mallAngle
-      : this.insideMpp
-        ? this.mppAngle
-        : this.insideOffice
-          ? this.officeAngle
-          : this.localAngle;
-    const pX = this.insideMall
-      ? this.savedOutdoorPos.x
-      : this.insideMpp
-        ? this.savedMppOutdoorPos.x
-        : this.insideOffice
-          ? this.savedOfficeOutdoorPos.x
-          : this.localX;
-    const pY = this.insideMall
-      ? this.savedOutdoorPos.y
-      : this.insideMpp
-        ? this.savedMppOutdoorPos.y
-        : this.insideOffice
-          ? this.savedOfficeOutdoorPos.y
-          : this.localY;
+    // Crisp North compass mark (top-center)
+    ctx.font = 'bold 8px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = 'rgba(241,245,249,0.85)';
+    ctx.fillText('U', cx, 3);
 
+    // Sharp unmistakable Player Directional Arrow dead-center (1:1 rotation)
     ctx.save();
-    ctx.translate(mx(pX), my(pY));
-    if (this.insideMall || this.insideMpp || this.insideOffice) {
-      ctx.strokeStyle = '#22d3ee';
-      ctx.lineWidth = 1.4;
+    ctx.translate(cx, cy);
+    if (
+      this.insideMall ||
+      this.insideMpp ||
+      this.insideOffice ||
+      this.insideMinimarket ||
+      this.insideMasjid
+    ) {
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(0, 0, 7 + Math.sin(this.elapsed * 5) * 1.2, 0, Math.PI * 2);
+      ctx.arc(0, 0, 10, 0, Math.PI * 2);
       ctx.stroke();
     }
     ctx.rotate(pAngle);
     ctx.fillStyle = '#ffffff';
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 1.8;
+    ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(6.2, 0);
-    ctx.lineTo(-3.8, -3.8);
-    ctx.lineTo(-2.0, 0);
-    ctx.lineTo(-3.8, 3.8);
+    ctx.moveTo(8.5, 0);
+    ctx.lineTo(-5.5, -5.2);
+    ctx.lineTo(-2.8, 0);
+    ctx.lineTo(-5.5, 5.2);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();

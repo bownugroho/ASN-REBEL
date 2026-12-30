@@ -479,7 +479,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({ onStart }) => {
           <div className="rounded-xl border border-slate-700/70 bg-slate-900/70 p-3 space-y-1">
             <div className="font-bold text-amber-300">Absen & Gajian 3 Hari Kerja</div>
             <p className="text-slate-300 leading-relaxed">
-              Absen masuk <span className="text-white font-semibold">07:00–07:45</span> (target 07:30) dan absen pulang <span className="text-white font-semibold">16:00–20:30</span> di kantor instansimu. Selesaikan <span className="text-amber-200 font-semibold">3 hari kerja penuh (3/3)</span> untuk cairkan gaji bulanan ASN otomatis!
+              Absen masuk <span className="text-white font-semibold">07:00–07:45</span> (target 07:30) dan absen pulang <span className="text-white font-semibold">16:00–20:30</span> di kantor instansimu. Potongan lupa absen hanya <span className="text-amber-200 font-semibold">Rp 5.000/sesi (Rp 10.000/hari)</span>. Selesaikan <span className="text-amber-200 font-semibold">3 hari kerja penuh (3/3)</span> untuk cairkan gaji ASN otomatis!
             </p>
           </div>
 
@@ -623,6 +623,9 @@ export const AttendanceStationModal: React.FC<AttendanceStationModalProps> = ({
                 {checkedOutToday ? 'Sudah tercatat ✓' : '16:00 – 20:30 WIB'}
               </div>
             </div>
+          </div>
+          <div className="text-[11px] text-center text-slate-400">
+            Potongan lupa absen: <span className="text-amber-300 font-semibold">Rp 5.000/sesi</span> (maks. <span className="text-amber-300 font-semibold">Rp 10.000/hari</span>)
           </div>
 
           {!isOwnAgency && (

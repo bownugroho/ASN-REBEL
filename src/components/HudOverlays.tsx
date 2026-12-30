@@ -102,9 +102,13 @@ interface HudOverlaysProps {
   onTouchVector: (x: number, y: number) => void;
   onTouchPedals: (boost: boolean, brake: boolean) => void;
   onMinimapReady: (canvas: HTMLCanvasElement | null) => void;
+  minimapZoom?: 1 | 2;
+  onToggleMinimapZoom?: () => void;
   onCancelMission: () => void;
   onCancelCrime: () => void;
   onCancelSideQuest: () => void;
+  activeRoleTitle?: string;
+  onOpenRoleSelector?: () => void;
 }
 
 const CAMERA_LABELS: Record<CameraMode, string> = {
@@ -169,9 +173,13 @@ export function HudOverlays({
   onTouchVector,
   onTouchPedals,
   onMinimapReady,
+  minimapZoom = 1,
+  onToggleMinimapZoom,
   onCancelMission,
   onCancelCrime,
   onCancelSideQuest,
+  activeRoleTitle,
+  onOpenRoleSelector,
 }: HudOverlaysProps) {
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const chatInputRef = useRef<HTMLInputElement | null>(null);
@@ -353,22 +361,34 @@ export function HudOverlays({
         <div className="flex items-start justify-between gap-1.5">
           {/* Top-Left: Compact Radar Minimap + District + Quick Chat Toggle */}
           <div className="pointer-events-auto flex flex-col gap-1 shrink-0">
-            <div className="relative rounded-xl overflow-hidden border border-white/25 bg-slate-950/92 shadow-lg">
+            <div className="relative rounded-xl overflow-hidden border border-slate-300/35 bg-[#0f1722] shadow-lg">
               <canvas
                 ref={minimapRef}
-                width={156}
-                height={126}
-                className="block w-[88px] h-[72px] sm:w-[152px] sm:h-[122px]"
+                width={220}
+                height={176}
+                className="block w-[104px] h-[84px] sm:w-[176px] sm:h-[140px]"
               />
-              <button
-                type="button"
-                onClick={onOpenFullMap}
-                title="Peta Penuh (M)"
-                className="absolute bottom-0.5 right-0.5 sm:bottom-1 sm:right-1 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-900/95 hover:bg-amber-500 hover:text-slate-950 text-[9px] sm:text-[10px] font-bold text-slate-100 border border-white/20 transition-colors"
-              >
-                <MapIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
-                M
-              </button>
+              <div className="absolute bottom-1 right-1 flex items-center gap-1">
+                {onToggleMinimapZoom && (
+                  <button
+                    type="button"
+                    onClick={onToggleMinimapZoom}
+                    title="Zoom Radar"
+                    className="px-1.5 py-0.5 rounded bg-slate-900/95 hover:bg-sky-500 hover:text-slate-950 text-[9px] sm:text-[10px] font-mono font-bold text-slate-100 border border-white/25 transition-colors"
+                  >
+                    {minimapZoom}x
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onOpenFullMap}
+                  title="Peta Penuh (M)"
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-900/95 hover:bg-amber-500 hover:text-slate-950 text-[9px] sm:text-[10px] font-bold text-slate-100 border border-white/25 transition-colors"
+                >
+                  <MapIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
+                  M
+                </button>
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-1">
               <div className="px-1.5 sm:px-2 py-0.5 rounded bg-slate-950/90 border border-white/15 text-[9px] sm:text-[11px] font-semibold text-amber-200 max-w-[100px] sm:max-w-[175px] truncate">
@@ -432,9 +452,9 @@ export function HudOverlays({
                 <span className="truncate">
                   {inCheckInWindow
                     ? inCheckInLate
-                      ? 'Terlambat! Segera Absen [F] (<07:45)'
-                      : 'Waktunya Absen Pagi · 07:30 [F]'
-                    : 'Waktunya Absen Pulang · 16:00 [F]'}
+                      ? 'Terlambat (-Rp 5rb) · Absen [F] (<07:45)'
+                      : 'Absen Pagi 07:30 [F] (lupa -Rp 5rb)'
+                    : 'Absen Pulang 16:00 [F] (lupa -Rp 5rb)'}
                 </span>
               </div>
             )}
@@ -575,13 +595,20 @@ export function HudOverlays({
           <div className="pointer-events-auto flex flex-col items-end gap-1 min-w-0">
             <div className="px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-slate-950/92 border border-white/20 shadow-lg text-right">
               <div className="flex items-center justify-end gap-1 text-[9px] sm:text-xs text-slate-300">
-                <span className="font-semibold text-white truncate max-w-[88px] sm:max-w-[150px]">
+                <span className="font-semibold text-white truncate max-w-[88px] sm:max-w-[140px]">
                   {profile.name}
                 </span>
                 <span aria-hidden="true" className="text-slate-600">·</span>
-                <span style={{ color: agency.color }} className="font-bold shrink-0">
+                <button
+                  type="button"
+                  onClick={onOpenRoleSelector}
+                  title="Klik untuk ganti jabatan / peran harian"
+                  style={{ color: agency.color }}
+                  className="font-bold shrink-0 hover:underline cursor-pointer"
+                >
                   {agency.shortName}
-                </span>
+                  {activeRoleTitle ? ` · ${activeRoleTitle}` : ''}
+                </button>
               </div>
               <div className="flex items-baseline justify-end gap-1.5">
                 <div className="font-mono tabular-nums text-[13px] sm:text-lg font-extrabold text-amber-400 leading-tight">

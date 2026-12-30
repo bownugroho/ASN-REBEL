@@ -96,13 +96,13 @@ export function CharacterCreator({
   const [uniformStyle, setUniformStyle] = useState<UniformStyle>(initialStyle);
   const [hijab, setHijab] = useState<boolean>(initialProfile?.hijab || false);
   const [bodySize, setBodySize] = useState<BodySize>(initialProfile?.bodySize || 'normal');
-  const [skinTone, setSkinTone] = useState<string>(initialProfile?.skinTone || '#dca37c');
+  const [skinTone, setSkinTone] = useState<string>(initialProfile?.skinTone || '#e6b89c');
   const [faceShape, setFaceShape] = useState<FaceShape>(initialProfile?.faceShape || 'oval');
   const [hairStyle, setHairStyle] = useState<HairStyle>(
-    initialProfile?.hairStyle || (initialProfile?.gender === 'female' ? 'panjang' : 'rapi')
+    initialProfile?.hairStyle || (initialProfile?.gender === 'female' ? 'kuncir' : 'belah_tengah')
   );
   const [hairColor, setHairColor] = useState<string>(
-    initialProfile?.hairColor || (initialProfile?.gender === 'female' ? '#4a3122' : '#1e242b')
+    initialProfile?.hairColor || (initialProfile?.gender === 'female' ? '#3f2a1d' : '#1a1d24')
   );
   const [shirtColor, setShirtColor] = useState<string>(
     isMallOutfit(initialStyle) ? initialStyleMeta.shirt : initialAgencyUniform.shirt
@@ -221,12 +221,12 @@ export function CharacterCreator({
     camera.position.set(0, 1.85, 6.2);
     camera.lookAt(0, 1.2, 0);
 
-    // Bright cheerful cartoon studio lighting
-    const hemi = new THREE.HemisphereLight('#e0f2fe', '#86efac', 1.15);
+    // Soft cinematic studio lighting showcasing PBR skin, hair sheen & woven fabric
+    const hemi = new THREE.HemisphereLight('#f1f5f9', '#94a3b8', 1.25);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight('#fffbe8', 1.55);
-    keyLight.position.set(5, 8, 6);
+    const keyLight = new THREE.DirectionalLight('#fff8ef', 1.85);
+    keyLight.position.set(4.5, 7.5, 6.5);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.camera.near = 1;
@@ -237,9 +237,13 @@ export function CharacterCreator({
     keyLight.shadow.camera.bottom = -1;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight('#bae6fd', 0.65);
-    rimLight.position.set(-5, 4, -5);
+    const rimLight = new THREE.DirectionalLight('#cbd5e1', 0.9);
+    rimLight.position.set(-5, 4.5, -4.5);
     scene.add(rimLight);
+
+    const fillLight = new THREE.DirectionalLight('#e2e8f0', 0.55);
+    fillLight.position.set(-4, 2.2, 5);
+    scene.add(fillLight);
 
     // Studio floor grass disc + raised pedestal
     const grassFloor = new THREE.Mesh(
@@ -971,6 +975,22 @@ export function CharacterCreator({
                           );
                         })}
                       </div>
+                    </div>
+
+                    {/* Referensi Model Karakter 3D (Male & Female Turnaround) */}
+                    <div className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/90 space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-600">
+                        <span>Referensi Model 3D Karakter</span>
+                        <span className="text-[10px] font-semibold text-slate-500">
+                          {gender === 'female' ? 'Ponytail & Denim' : 'Belah Tengah & Cargo'}
+                        </span>
+                      </div>
+                      <img
+                        src="/assets/aistudio/3D_Character_Turnaround_Showcase__1__7db98191.png"
+                        alt="Referensi Karakter 3D Pria dan Wanita"
+                        className="w-full h-32 object-cover rounded-lg border border-slate-200 bg-slate-800"
+                        loading="lazy"
+                      />
                     </div>
 
                     {/* Warna Rambut */}

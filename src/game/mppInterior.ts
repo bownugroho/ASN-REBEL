@@ -35,7 +35,7 @@ export const MPP_INTERIOR_ORIGIN = new THREE.Vector3(68, -64, 0);
 export const MPP_HALF_W = 12.5;
 export const MPP_HALF_D = 9.0;
 export const MPP_EXIT_POS = { x: 0, z: 7.8 };
-export const MPP_SPAWN_POS = { x: 0, z: 5.8, angle: -Math.PI / 2 };
+export const MPP_SPAWN_POS = { x: 0, z: 3.5, angle: -Math.PI / 2 };
 
 export const MPP_COUNTERS: MppCounterDef[] = [
   {
@@ -165,10 +165,20 @@ export function createMppInterior(
 
   // Bright civic hall materials
   const floorMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#e8edf2', roughness: 0.28, metalness: 0.06 })
+    new THREE.MeshStandardMaterial({
+      color: '#e2e7ed',
+      roughness: 0.34,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    })
   );
   const wallMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.85, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({
+      color: '#eef2f6',
+      roughness: 0.88,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    })
   );
   const navyMat = trackMat(
     new THREE.MeshStandardMaterial({ color: '#1e3a8a', roughness: 0.5, metalness: 0.12 })
@@ -221,7 +231,7 @@ export function createMppInterior(
   );
   const headerSign = new THREE.Mesh(
     trackGeo(new THREE.PlaneGeometry(13.2, 2.0)),
-    trackMat(new THREE.MeshBasicMaterial({ map: headerTex }))
+    trackMat(new THREE.MeshBasicMaterial({ map: headerTex, side: THREE.DoubleSide }))
   );
   headerSign.position.set(0, 4.9, -MPP_HALF_D + 0.12);
   group.add(headerSign);
@@ -243,7 +253,7 @@ export function createMppInterior(
   const exitSignTex = trackTex(createSignTex('KELUAR MPP', 'Tekan [E] kembali ke kota', '#10b981'));
   const exitSign = new THREE.Mesh(
     trackGeo(new THREE.PlaneGeometry(4.2, 1.05)),
-    trackMat(new THREE.MeshBasicMaterial({ map: exitSignTex }))
+    trackMat(new THREE.MeshBasicMaterial({ map: exitSignTex, side: THREE.DoubleSide }))
   );
   exitSign.rotation.y = Math.PI;
   exitSign.position.set(MPP_EXIT_POS.x, 3.9, MPP_HALF_D - 0.14);
@@ -318,7 +328,7 @@ export function createMppInterior(
 
     const label = createCharacterLabelSprite(c.name, c.accentColor);
     label.position.set(c.x, 2.55, c.z);
-    label.scale.set(4.1, 0.85, 1);
+    label.scale.set(1.95, 0.42, 1);
     group.add(label);
 
     officers.push({ def: c, rig, phase: idx * 1.4 });

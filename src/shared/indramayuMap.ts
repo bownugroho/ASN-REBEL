@@ -69,7 +69,11 @@ export interface BuildingRect {
     | 'station'
     | 'mpp'
     | 'bank'
-    | 'fish_market';
+    | 'fish_market'
+    | 'hospital'
+    | 'gym'
+    | 'karaoke'
+    | 'hidden_spa';
   agencyId?: AgencyId;
   shopId?: ShopId;
   housingId?: string;
@@ -323,6 +327,24 @@ export const BUILDINGS: BuildingRect[] = [
   { id: 'b_perum_jtb_2', name: 'Perumahan Jatibarang Blok B', x: 1038, y: 2638, w: 114, h: 98, height: 68, roofColor: '#0369a1', wallColor: '#e2e8f0', kind: 'house' },
   { id: 'b_perum_jtb_3', name: 'Ruko Stasiun Jatibarang', x: 1806, y: 2644, w: 230, h: 100, height: 78, roofColor: '#475569', wallColor: '#e2e8f0', kind: 'shop' },
   { id: 'b_gudang_jtb', name: 'Gudang Kargo Jatibarang', x: 1924, y: 2972, w: 156, h: 96, height: 82, roofColor: '#334155', wallColor: '#cbd5e1', kind: 'landmark' },
+
+  // === HOSPITALS & CLINICS ===
+  { id: 'b_rs_mm', name: 'Rumah Sakit MM Indramayu', shortLabel: 'RS MM', x: 186, y: 294, w: 130, h: 98, height: 112, roofColor: '#0f766e', wallColor: '#f8fafc', kind: 'hospital' },
+  { id: 'b_rsud', name: 'RSUD Indramayu', shortLabel: 'RSUD INDRAMAYU', x: 2876, y: 294, w: 196, h: 120, height: 132, roofColor: '#0369a1', wallColor: '#f8fafc', kind: 'hospital' },
+  { id: 'b_klinik_ide', name: 'Klinik Ide Indramayu', shortLabel: 'KLINIK IDE', x: 186, y: 2264, w: 130, h: 96, height: 84, roofColor: '#059669', wallColor: '#f8fafc', kind: 'hospital' },
+
+  // === GYMS & FITNESS ===
+  { id: 'b_gym_natura', name: 'Natura Gym & Fitness', shortLabel: 'NATURA GYM', x: 468, y: 92, w: 130, h: 100, height: 86, roofColor: '#166534', wallColor: '#e2e8f0', kind: 'gym' },
+  { id: 'b_gym_oxyclye', name: 'Oxyclye Fitness Studio', shortLabel: 'OXYCLYE GYM', x: 468, y: 2638, w: 132, h: 96, height: 84, roofColor: '#0284c7', wallColor: '#f1f5f9', kind: 'gym' },
+  { id: 'b_gym_fitplus', name: 'Fitness Plus Indramayu', shortLabel: 'FITNESS PLUS', x: 632, y: 92, w: 126, h: 100, height: 88, roofColor: '#c2410c', wallColor: '#1e293b', kind: 'gym' },
+
+  // === KARAOKE VENUES ===
+  { id: 'b_kar_achils', name: 'Achils Karaoke', shortLabel: 'ACHILS', x: 1806, y: 92, w: 134, h: 100, height: 82, roofColor: '#6d28d9', wallColor: '#1e1b4b', kind: 'karaoke' },
+  { id: 'b_kar_mm', name: 'MM Karaoke', shortLabel: 'MM KARAOKE', x: 1968, y: 92, w: 134, h: 100, height: 86, roofColor: '#be185d', wallColor: '#1e1b4b', kind: 'karaoke' },
+  { id: 'b_kar_ratu', name: 'Ratu Karaoke', shortLabel: 'RATU KARAOKE', x: 2876, y: 1978, w: 148, h: 86, height: 78, roofColor: '#a21caf', wallColor: '#1f2937', kind: 'karaoke' },
+
+  // === HIDDEN BACK-ALLEY VENUE (NO shortLabel, NO main-road signage, NO map icon!) ===
+  { id: 'b_hidden_spa', name: 'Gang Bintang Malam', x: 78, y: 318, w: 86, h: 66, height: 52, roofColor: '#3f3f46', wallColor: '#52525b', kind: 'hidden_spa' },
 ];
 
 /**
@@ -1005,3 +1027,58 @@ export function computeBuildingDriveways(): DrivewayApron[] {
   return aprons;
 }
 
+export interface LandmarkEntranceSpot {
+  id: string;
+  buildingId: string;
+  name: string;
+  shortLabel: string;
+  x: number;
+  y: number;
+}
+
+export const HOSPITAL_SPOTS: LandmarkEntranceSpot[] = [
+  { id: 'b_rs_mm', buildingId: 'b_rs_mm', name: 'Rumah Sakit MM Indramayu', shortLabel: 'RS MM', x: 332, y: 343 },
+  { id: 'b_rsud', buildingId: 'b_rsud', name: 'RSUD Indramayu', shortLabel: 'RSUD', x: 2974, y: 428 },
+  { id: 'b_klinik_ide', buildingId: 'b_klinik_ide', name: 'Klinik Ide Indramayu', shortLabel: 'Klinik Ide', x: 332, y: 2312 },
+];
+
+export const GYM_SPOTS: LandmarkEntranceSpot[] = [
+  { id: 'b_gym_natura', buildingId: 'b_gym_natura', name: 'Natura Gym & Fitness', shortLabel: 'Natura', x: 533, y: 214 },
+  { id: 'b_gym_oxyclye', buildingId: 'b_gym_oxyclye', name: 'Oxyclye Fitness Studio', shortLabel: 'Oxyclye', x: 534, y: 2612 },
+  { id: 'b_gym_fitplus', buildingId: 'b_gym_fitplus', name: 'Fitness Plus Indramayu', shortLabel: 'Fitness Plus', x: 695, y: 214 },
+];
+
+export const KARAOKE_SPOTS: LandmarkEntranceSpot[] = [
+  { id: 'b_kar_achils', buildingId: 'b_kar_achils', name: 'Achils Karaoke', shortLabel: 'Achils', x: 1873, y: 214 },
+  { id: 'b_kar_mm', buildingId: 'b_kar_mm', name: 'MM Karaoke', shortLabel: 'MM Karaoke', x: 2035, y: 214 },
+  { id: 'b_kar_ratu', buildingId: 'b_kar_ratu', name: 'Ratu Karaoke', shortLabel: 'Ratu', x: 2856, y: 2021 },
+];
+
+export const HIDDEN_SPA_SPOT: LandmarkEntranceSpot = {
+  id: 'b_hidden_spa',
+  buildingId: 'b_hidden_spa',
+  name: 'Pijat "Bintang Malam"',
+  shortLabel: '???',
+  x: 174,
+  y: 351,
+};
+
+export interface MinimarketEntranceDef {
+  buildingId: string;
+  shopId: 'alfamart' | 'indomaret' | 'vantiara';
+  name: string;
+  x: number;
+  y: number;
+}
+
+export const MINIMARKET_ENTRANCES: MinimarketEntranceDef[] = [
+  { buildingId: 'b_alfamart', shopId: 'alfamart', name: 'Alfamart Sudirman', x: 330, y: 1094 },
+  { buildingId: 'b_alfa_stasiun', shopId: 'alfamart', name: 'Alfamart Stasiun Jatibarang', x: 992, y: 2945 },
+  { buildingId: 'b_indomaret', shopId: 'indomaret', name: 'Indomaret Margadadi', x: 2092, y: 594 },
+  { buildingId: 'b_vantiara', shopId: 'vantiara', name: 'Vantiara Mart Indramayu', x: 330, y: 1886 },
+];
+
+export const MASJID_ENTRANCES: LandmarkEntranceSpot[] = [
+  { id: 'masjid_agung', buildingId: 'b_masjid_agung', name: 'Masjid Agung Indramayu', shortLabel: 'Masjid Agung', x: 1126, y: 1370 },
+  { id: 'islamic_centre', buildingId: 'b_islamic_centre', name: 'Islamic Centre Indramayu', shortLabel: 'Islamic Centre', x: 1945, y: 2208 },
+];

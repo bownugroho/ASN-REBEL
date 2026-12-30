@@ -17,7 +17,11 @@ import {
   updateCharacterAppearance,
 } from './lib/firebase';
 import {
+  ABSEN_DAILY_PENALTY_TOTAL,
   ABSEN_FINE_AMOUNT,
+  ABSEN_LATE_FINE_AMOUNT,
+  APEL_FINE_AMOUNT,
+  DEFAULT_ARREST_FINE,
   AGENCY_MAP,
   AGENCY_UNIFORMS,
   AgencyId,
@@ -49,6 +53,13 @@ import {
   UNIFORM_MAP,
   UniformStyle,
   WorldEventState,
+  getRoleById,
+  HIDDEN_SPA_INFO,
+  HOSPITAL_SERVICES,
+  KARAOKE_SERVICES,
+  NPC_PROPERTY_BUYERS,
+  type OwnedPropertyRecord,
+  PROPERTY_LISTINGS,
 } from './shared/types';
 import {
   canMoveTo,
@@ -64,7 +75,9 @@ import {
   GraphicsQuality,
   Indramayu3DEngine,
   InteractionHint,
+  StreetEventSnapshot,
 } from './game/world3d';
+import type { SportPerformance } from './components/SportMiniGames';
 import { useMultiplayer } from './game/useMultiplayer';
 import { gameAudio } from './lib/audio';
 import { LoginScreen } from './components/LoginScreen';
@@ -100,6 +113,14 @@ import {
   TradeWindowModal,
 } from './components/GameModalsNew';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import {
+  HiddenVenueModal,
+  HospitalModal,
+  KaraokeModal,
+  MasjidActionBanner,
+  PropertyModal,
+  RoleSelectorModal,
+} from './components/ExpansionModals';
 
 type AppPhase = 'loading' | 'login' | 'create_character' | 'playing';
 type ActiveModal =
@@ -190,6 +211,37 @@ function AsnRebelApp() {
   } | null>(null);
   const [manualWantedLevel, setManualWantedLevel] = useState(0);
   const [waypoint, setWaypoint] = useState<{ x: number; y: number; label: string } | null>(null);
+  const [minimapZoom, setMinimapZoom] = useState<1 | 2>(1);
+  const [streetEvent, setStreetEvent] = useState<StreetEventSnapshot | null>(null);
+  const [fitnessTotal, setFitnessTotal] = useState<number>(() => {
+    try {
+      return Math.max(0, Number(localStorage.getItem('asn_rebel_fitness_xp') || '0') || 0);
+    } catch {
+      return 0;
+    }
+  });
+  const [selectedRoleId, setSelectedRoleId] = useState<string>(() => {
+    try {
+      return localStorage.getItem('asn_rebel_role_id') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [propertyOwners, setPropertyOwners] = useState<Record<string, OwnedPropertyRecord>>(() => {
+    try {
+      const raw = localStorage.getItem('asn_rebel_property_owners');
+      return raw ? (JSON.parse(raw) as Record<string, OwnedPropertyRecord>) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [hasWudhu, setHasWudhu] = useState(false);
+  const [showRoleSelector, setShowRoleSelector] = useState(false);
+  const [activePropertyId, setActivePropertyId] = useState<string | null>(null);
+  const [activeHospitalId, setActiveHospitalId] = useState<string | null>(null);
+  const [activeKaraokeId, setActiveKaraokeId] = useState<string | null>(null);
+  const [showHiddenVenue, setShowHiddenVenue] = useState(false);
+  const [masjidBanner, setMasjidBanner] = useState<'wudhu' | 'sholat' | null>(null);
   const [salarySlips, setSalarySlips] = useState<SalarySlip[]>([]);
   const [, setEventTick] = useState(0);
   const apelAttendedRef = useRef(false);
@@ -222,7 +274,7 @@ function AsnRebelApp() {
       if (prevKind === 'apel_pagi' && ev.kind !== 'apel_pagi' && !apelAttendedRef.current) {
         const cur = profileRef.current;
         if (cur) {
-          const fine = 35000;
+          const fine = APEL_FINE_AMOUNT;
           saveSalaryAdjustment({
             current: cur,
             netChange: -fine,
@@ -475,7 +527,7 @@ function AsnRebelApp() {
   // Caught by police -> Fine + Jail countdown modal + Respawn at Mapolres
   const handleBusted = useCallback(
     async (crime: CrimeMissionDef | null) => {
-      const fine = crime?.fineAmount ?? 120000;
+      const fine = crime?.fineAmount ?? DEFAULT_ARREST_FINE;
       const jailSeconds = crime?.jailSeconds ?? 10;
       const title = crime?.title ?? 'Pelanggaran Hukum Jalanan';
 
@@ -576,7 +628,7 @@ function AsnRebelApp() {
         dailyStateRef.current = { ...dailyStateRef.current, checkedIn: true, lateIn: isLate };
         setDailyState((prev) => ({ ...prev, checkedIn: true, lateIn: isLate }));
         if (isLate) {
-          const lateFine = 15000;
+          const lateFine = ABSEN_LATE_FINE_AMOUNT;
           showToast(`Absen Masuk ${ag.shortName} TERLAMBAT (${clock.formatted})! Potongan ${formatRupiah(lateFine)}.`);
           saveSalaryAdjustment({
             current: cur,
@@ -891,24 +943,31 @@ function AsnRebelApp() {
   );
 
   const handleFinishSport = useCallback(
-    async (sport: SportActivityDef) => {
+    async (sport: SportActivityDef, perf: SportPerformance) => {
       const cur = profileRef.current;
       if (!cur || shopBusy) return;
       setShopBusy(true);
       try {
-        // Negative energyCost in saveMissionReward would be invalid if rules check bounds;
-        // reuse saveSalaryAdjustment for energyGain + small healthy cash bonus cleanly.
         const updated = await saveSalaryAdjustment({
           current: cur,
-          netChange: sport.cashBonus,
+          netChange: perf.bonusCash,
           deductionAdded: 0,
           isFine: false,
-          energyGain: sport.energyGain,
+          energyGain: perf.energyGain,
         });
         setProfile(updated);
+        setFitnessTotal((prev) => {
+          const next = prev + perf.fitnessXp;
+          try {
+            localStorage.setItem('asn_rebel_fitness_xp', String(next));
+          } catch {
+            // ignore storage errors
+          }
+          return next;
+        });
         gameAudio.playMissionComplete();
         showToast(
-          `${sport.name} selesai! Energi +${sport.energyGain}% · Tunjangan sehat +${formatRupiah(sport.cashBonus)}`
+          `${sport.name} (${perf.rating})! Energi +${perf.energyGain}% · Sehat +${perf.healthBoost}% · +${formatRupiah(perf.bonusCash)}`
         );
       } catch {
         showToast('Gagal menyimpan hasil olahraga.');
@@ -918,6 +977,228 @@ function AsnRebelApp() {
     },
     [shopBusy, showToast]
   );
+
+  const handleCatchThief = useCallback(
+    async (rewardCash: number, rewardXp: number, rewardRebel: number) => {
+      const cur = profileRef.current;
+      if (!cur) return;
+      try {
+        const updated = await saveMissionReward({
+          current: cur,
+          rewardCash,
+          rewardXp,
+          rewardRebel,
+          energyCost: 0,
+        });
+        setProfile(updated);
+        gameAudio.playMissionComplete();
+        showToast(
+          `Mantap! Copet tertangkap! Hadiah +${formatRupiah(rewardCash)} · +${rewardXp} XP · +${rewardRebel} Reputasi`
+        );
+      } catch {
+        showToast(`Copet berhasil diamankan! (+${formatRupiah(rewardCash)})`);
+      }
+    },
+    [showToast]
+  );
+
+  // Sync property owners to 3D signboard textures + localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem('asn_rebel_property_owners', JSON.stringify(propertyOwners));
+    } catch {
+      // ignore storage errors
+    }
+    engineRef.current?.updatePropertyOwners(propertyOwners);
+  }, [propertyOwners]);
+
+  // Simulate NPC buyers occasionally purchasing unowned land/houses in solo play
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    const timer = window.setInterval(() => {
+      setPropertyOwners((prev) => {
+        const unowned = PROPERTY_LISTINGS.filter((p) => !prev[p.id]);
+        if (unowned.length <= 2) return prev; // always leave at least 2 open for player!
+        const target = unowned[Math.floor(Math.random() * unowned.length)];
+        const buyer = NPC_PROPERTY_BUYERS[Math.floor(Math.random() * NPC_PROPERTY_BUYERS.length)];
+        showToast(`Info Properti: ${buyer} baru saja membeli ${target.name}!`);
+        return {
+          ...prev,
+          [target.id]: { ownerName: buyer, isPlayer: false, boughtAt: Date.now() },
+        };
+      });
+    }, 150000);
+    return () => window.clearInterval(timer);
+  }, [phase, showToast]);
+
+  const handleBuyProperty = useCallback(
+    async (propertyId: string) => {
+      const cur = profileRef.current;
+      const prop = PROPERTY_LISTINGS.find((p) => p.id === propertyId);
+      if (!cur || !prop || propertyOwners[propertyId] || cur.cash < prop.price || shopBusy) return;
+      setShopBusy(true);
+      try {
+        const updated = await saveShopPurchase({
+          current: cur,
+          cost: prop.price,
+        });
+        setProfile(updated);
+        setPropertyOwners((prev) => ({
+          ...prev,
+          [propertyId]: { ownerName: cur.name, isPlayer: true, boughtAt: Date.now() },
+        }));
+        gameAudio.playMissionComplete();
+        showToast(`Selamat! Anda resmi memiliki ${prop.name}!`);
+      } catch {
+        showToast('Gagal menyimpan pembelian properti.');
+      } finally {
+        setShopBusy(false);
+      }
+    },
+    [propertyOwners, shopBusy, showToast]
+  );
+
+  const handleRestAtProperty = useCallback(
+    async (propertyId: string) => {
+      const cur = profileRef.current;
+      const prop = PROPERTY_LISTINGS.find((p) => p.id === propertyId);
+      if (!cur || !prop || shopBusy) return;
+      setShopBusy(true);
+      try {
+        const nextEnergy = Math.min(100, Math.max(cur.energy, prop.energyRestore));
+        const updated = await saveSalaryAdjustment({
+          current: cur,
+          netChange: 0,
+          deductionAdded: 0,
+          energyGain: Math.max(0, nextEnergy - cur.energy),
+        });
+        setProfile(updated);
+        setActivePropertyId(null);
+        showToast(`Istirahat nyaman di ${prop.name}. Energi pulih menjadi ${nextEnergy}%!`);
+      } catch {
+        showToast('Energi dipulihkan sementara.');
+      } finally {
+        setShopBusy(false);
+      }
+    },
+    [shopBusy, showToast]
+  );
+
+  const handleHospitalHeal = useCallback(
+    async (hospitalId: string) => {
+      const cur = profileRef.current;
+      const hosp = HOSPITAL_SERVICES[hospitalId];
+      if (!cur || !hosp || cur.cash < hosp.fee || shopBusy) return;
+      setShopBusy(true);
+      try {
+        const nextEnergy = Math.min(100, Math.max(cur.energy, hosp.energyRestore));
+        const updated = await saveShopPurchase({
+          current: cur,
+          cost: hosp.fee,
+          energyGain: Math.max(0, nextEnergy - cur.energy),
+        });
+        setProfile(updated);
+        setActiveHospitalId(null);
+        gameAudio.playMissionComplete();
+        showToast(`Pemeriksaan selesai di ${hosp.shortLabel}! Stamina pulih ${nextEnergy}%.`);
+      } catch {
+        showToast('Gagal menyimpan biaya rumah sakit.');
+      } finally {
+        setShopBusy(false);
+      }
+    },
+    [shopBusy, showToast]
+  );
+
+  const handleKaraokeSing = useCallback(
+    async (karaokeId: string) => {
+      const cur = profileRef.current;
+      const kar = KARAOKE_SERVICES[karaokeId];
+      if (!cur || !kar || cur.cash < kar.fee || shopBusy) return;
+      setShopBusy(true);
+      try {
+        const updated = await saveShopPurchase({
+          current: cur,
+          cost: kar.fee,
+          energyGain: kar.energyRestore,
+          rebelGain: kar.rebelGain,
+        });
+        setProfile(updated);
+        setActiveKaraokeId(null);
+        gameAudio.playMissionComplete();
+        showToast(`Seru banget di ${kar.name}! Energi +${kar.energyRestore}% · Rebel +${kar.rebelGain}.`);
+      } catch {
+        showToast('Gagal memproses sesi karaoke.');
+      } finally {
+        setShopBusy(false);
+      }
+    },
+    [shopBusy, showToast]
+  );
+
+  const handleHiddenVenueVisit = useCallback(async () => {
+    const cur = profileRef.current;
+    if (!cur || cur.cash < HIDDEN_SPA_INFO.fee || shopBusy) return;
+    setShopBusy(true);
+    try {
+      const caught = Math.random() < HIDDEN_SPA_INFO.riskChance;
+      const updated = await saveShopPurchase({
+        current: cur,
+        cost: HIDDEN_SPA_INFO.fee,
+        energyGain: HIDDEN_SPA_INFO.energyRestore,
+        rebelGain: HIDDEN_SPA_INFO.rebelGain,
+      });
+      setProfile(updated);
+      setShowHiddenVenue(false);
+      if (caught) {
+        setManualWantedLevel((w) => Math.max(w, 1));
+        showToast('Waduh! Ada razia mendadak di gang sepi! Cepat kabur sebelum dicek Satpol/Polisi!');
+      } else {
+        showToast(`Seger banget! Badan enteng (+${HIDDEN_SPA_INFO.energyRestore}% Energi, +${HIDDEN_SPA_INFO.rebelGain} Rebel).`);
+      }
+    } catch {
+      showToast('Gagal memproses layanan rahasia.');
+    } finally {
+      setShopBusy(false);
+    }
+  }, [shopBusy, showToast]);
+
+  const handleMasjidWudhu = useCallback(() => {
+    setHasWudhu(true);
+    setMasjidBanner('wudhu');
+    engineRef.current?.triggerWudhuVisual();
+    gameAudio.playChatPop();
+    window.setTimeout(() => {
+      setMasjidBanner((b) => (b === 'wudhu' ? null : b));
+      showToast('Wudhu selesai! Siap menunaikan Sholat di shaf depan.');
+    }, 2400);
+  }, [showToast]);
+
+  const handleMasjidSholat = useCallback(async () => {
+    const cur = profileRef.current;
+    if (!cur) return;
+    setMasjidBanner('sholat');
+    engineRef.current?.triggerPrayerVisual();
+    const bonusEnergy = hasWudhu ? 45 : 30;
+    const bonusXp = hasWudhu ? 40 : 25;
+    setHasWudhu(false);
+    setManualWantedLevel((w) => Math.max(0, w - 1));
+    window.setTimeout(async () => {
+      setMasjidBanner((b) => (b === 'sholat' ? null : b));
+      try {
+        const updated = await saveSalaryAdjustment({
+          current: cur,
+          netChange: 0,
+          deductionAdded: 0,
+          energyGain: bonusEnergy,
+        });
+        setProfile(updated);
+        showToast(`Sholat selesai. Hati tenang, energi +${bonusEnergy}% (+${bonusXp} kedamaian), ketegangan berkurang.`);
+      } catch {
+        showToast(`Sholat selesai. Hati tenang & ketegangan berkurang.`);
+      }
+    }, 3200);
+  }, [hasWudhu, showToast]);
 
   // Stable refs for 3D engine callbacks
   const cbRefs = useRef({
@@ -932,6 +1213,9 @@ function AsnRebelApp() {
     handleNpcInteract,
     handleAttendance,
     handleHideFromPolice,
+    handleCatchThief,
+    handleMasjidWudhu,
+    handleMasjidSholat,
   });
   cbRefs.current = {
     syncMove: mp.syncMove,
@@ -945,6 +1229,9 @@ function AsnRebelApp() {
     handleNpcInteract,
     handleAttendance,
     handleHideFromPolice,
+    handleCatchThief,
+    handleMasjidWudhu,
+    handleMasjidSholat,
   };
 
   // Boot Three.js 3D Engine when entering PLAYING phase
@@ -1082,6 +1369,50 @@ function AsnRebelApp() {
       onPoliceEscapeProgress: (secLeft) => {
         setPoliceEscapeSecLeft(secLeft);
       },
+      onCatchThief: (cash, xp, rebel) => cbRefs.current.handleCatchThief(cash, xp, rebel),
+      onStreetEventChange: (ev) => setStreetEvent(ev),
+      onMinimarketTransition: (entering, brand, name) => {
+        if (mallTransitioningRef.current) return;
+        mallTransitioningRef.current = true;
+        setMallFading(true);
+        window.setTimeout(() => {
+          if (entering && brand) {
+            engineRef.current?.enterMinimarket(brand, name || brand.toUpperCase());
+            showToast(`Masuk ${name || brand}: [F] Meja Kasir · [E] Keluar.`);
+          } else {
+            engineRef.current?.exitMinimarket();
+            showToast('Kembali keluar minimarket.');
+          }
+          window.setTimeout(() => {
+            setMallFading(false);
+            mallTransitioningRef.current = false;
+          }, 220);
+        }, 200);
+      },
+      onMasjidTransition: (entering, name) => {
+        if (mallTransitioningRef.current) return;
+        mallTransitioningRef.current = true;
+        setMallFading(true);
+        window.setTimeout(() => {
+          if (entering) {
+            engineRef.current?.enterMasjid(name || 'Masjid Indramayu');
+            showToast(`Masuk ${name || 'Masjid'}: [F] Wudhu & Sholat · [E] Keluar.`);
+          } else {
+            engineRef.current?.exitMasjid();
+            showToast('Assalamualaikum, keluar dari masjid.');
+          }
+          window.setTimeout(() => {
+            setMallFading(false);
+            mallTransitioningRef.current = false;
+          }, 200);
+        }, 200);
+      },
+      onMasjidWudhu: () => cbRefs.current.handleMasjidWudhu(),
+      onMasjidSholat: () => cbRefs.current.handleMasjidSholat(),
+      onOpenProperty: (id) => setActivePropertyId(id),
+      onOpenHospital: (id) => setActiveHospitalId(id),
+      onOpenKaraoke: (id) => setActiveKaraokeId(id),
+      onOpenHiddenVenue: () => setShowHiddenVenue(true),
       });
     } catch (err) {
       console.error('Failed to initialize 3D engine:', err);
@@ -1158,7 +1489,13 @@ function AsnRebelApp() {
           npcDialog ||
           housingModalId ||
           activityModalSpot ||
-          stealPrompt
+          stealPrompt ||
+          showRoleSelector ||
+          activePropertyId ||
+          activeHospitalId ||
+          activeKaraokeId ||
+          showHiddenVenue ||
+          masjidBanner
       ) || chatFocused
     );
   }, [
@@ -1180,6 +1517,12 @@ function AsnRebelApp() {
     housingModalId,
     activityModalSpot,
     stealPrompt,
+    showRoleSelector,
+    activePropertyId,
+    activeHospitalId,
+    activeKaraokeId,
+    showHiddenVenue,
+    masjidBanner,
     chatFocused,
   ]);
 
@@ -1270,8 +1613,8 @@ function AsnRebelApp() {
           setDailyState((prev) => ({ ...prev, missedIn: true }));
           applyViolationFine(
             ABSEN_FINE_AMOUNT,
-            'Denda Tidak Absen Pagi (Alpa)',
-            `Lewat batas absen pagi (07:45)! Gaji dipotong ${formatRupiah(ABSEN_FINE_AMOUNT)}.`
+            `Potongan Lupa Absen Pagi (${formatRupiah(ABSEN_FINE_AMOUNT)} · maks. ${formatRupiah(ABSEN_DAILY_PENALTY_TOTAL)}/hari)`,
+            `Lupa absen pagi (07:30)! Potongan ${formatRupiah(ABSEN_FINE_AMOUNT)} (maks. ${formatRupiah(ABSEN_DAILY_PENALTY_TOTAL)}/hari).`
           );
         }
         // Cutoff 20:30 — Absen Pulang (dibuka 16:00)
@@ -1280,8 +1623,8 @@ function AsnRebelApp() {
           setDailyState((prev) => ({ ...prev, missedOut: true }));
           applyViolationFine(
             ABSEN_FINE_AMOUNT,
-            'Denda Tidak Absen Pulang',
-            `Tidak absen pulang (batas 20:30)! Gaji dipotong ${formatRupiah(ABSEN_FINE_AMOUNT)}.`
+            `Potongan Lupa Absen Pulang (${formatRupiah(ABSEN_FINE_AMOUNT)} · maks. ${formatRupiah(ABSEN_DAILY_PENALTY_TOTAL)}/hari)`,
+            `Lupa absen pulang (16:00)! Potongan ${formatRupiah(ABSEN_FINE_AMOUNT)} (maks. ${formatRupiah(ABSEN_DAILY_PENALTY_TOTAL)}/hari).`
           );
         }
         // Cutoff 21:30 — Misi Harian Wajib (denda lebih besar)
@@ -1757,6 +2100,14 @@ function AsnRebelApp() {
         onOpenCareer={() => setModal('career')}
         onOpenLeaderboard={() => setModal('leaderboard')}
         onOpenFullMap={() => setModal('map')}
+        minimapZoom={minimapZoom}
+        onToggleMinimapZoom={() => {
+          setMinimapZoom((z) => {
+            const next = z === 1 ? 2 : 1;
+            engineRef.current?.setMinimapZoom(next);
+            return next;
+          });
+        }}
         onOpenShopQuick={() => {
           setActiveShopId('showroom');
           setModal('shop');
@@ -1777,6 +2128,8 @@ function AsnRebelApp() {
         onCancelMission={() => setActiveMission(null)}
         onCancelCrime={() => setActiveCrime(null)}
         onCancelSideQuest={() => setActiveSideQuest(null)}
+        activeRoleTitle={getRoleById(selectedRoleId, profile.agency).shortTitle}
+        onOpenRoleSelector={() => setShowRoleSelector(true)}
       />
 
       {/* Toast notification */}
@@ -1800,6 +2153,11 @@ function AsnRebelApp() {
           onCancelCrime={() => setActiveCrime(null)}
           onAcceptSideQuest={handleAcceptSideQuest}
           onCancelSideQuest={() => setActiveSideQuest(null)}
+          activeRoleId={selectedRoleId}
+          onOpenRoleSelector={() => {
+            setModal(null);
+            setShowRoleSelector(true);
+          }}
           onClose={() => setModal(null)}
         />
       )}
@@ -1852,6 +2210,8 @@ function AsnRebelApp() {
             activeSideQuest={activeSideQuest}
             worldEvent={mp.worldEvent}
             waypoint={waypoint}
+            streetEvent={streetEvent}
+            propertyOwners={propertyOwners}
             onSetWaypoint={handleSetWaypoint}
             onClose={() => setModal(null)}
           />
@@ -1908,6 +2268,7 @@ function AsnRebelApp() {
           spot={activityModalSpot}
           profile={profile}
           busy={shopBusy}
+          fitnessTotal={fitnessTotal}
           onFinishFishing={handleFinishFishing}
           onFinishSport={handleFinishSport}
           onClose={() => setActivityModalSpot(null)}
@@ -2165,13 +2526,79 @@ function AsnRebelApp() {
         />
       )}
 
-      {/* Lightweight fade overlay for smooth Mall & MPP interior enter/exit transition */}
+      {/* Lightweight fade overlay for smooth interior enter/exit transition */}
       <div
         aria-hidden="true"
         className={`fixed inset-0 z-[70] bg-slate-950 pointer-events-none transition-opacity duration-200 ${
           mallFading ? 'opacity-100' : 'opacity-0'
         }`}
       />
+
+      {showRoleSelector && (
+        <RoleSelectorModal
+          agency={profile.agency}
+          activeRoleId={getRoleById(selectedRoleId, profile.agency).id}
+          onSelectRole={(role) => {
+            setSelectedRoleId(role.id);
+            try {
+              localStorage.setItem('asn_rebel_role_id', role.id);
+            } catch {
+              // ignore storage errors
+            }
+            setShowRoleSelector(false);
+            showToast(`Jabatan aktif berubah: ${role.title} (${role.division})`);
+          }}
+          onClose={() => setShowRoleSelector(false)}
+        />
+      )}
+
+      {activePropertyId && (() => {
+        const prop = PROPERTY_LISTINGS.find((p) => p.id === activePropertyId);
+        if (!prop) return null;
+        return (
+          <PropertyModal
+            property={prop}
+            owner={propertyOwners[prop.id]}
+            playerCash={profile.cash}
+            busy={shopBusy}
+            onBuy={() => handleBuyProperty(prop.id)}
+            onRest={() => handleRestAtProperty(prop.id)}
+            onClose={() => setActivePropertyId(null)}
+          />
+        );
+      })()}
+
+      {activeHospitalId && HOSPITAL_SERVICES[activeHospitalId] && (
+        <HospitalModal
+          hospital={HOSPITAL_SERVICES[activeHospitalId]}
+          playerCash={profile.cash}
+          playerEnergy={profile.energy}
+          busy={shopBusy}
+          onHeal={() => handleHospitalHeal(activeHospitalId)}
+          onClose={() => setActiveHospitalId(null)}
+        />
+      )}
+
+      {activeKaraokeId && KARAOKE_SERVICES[activeKaraokeId] && (
+        <KaraokeModal
+          venue={KARAOKE_SERVICES[activeKaraokeId]}
+          playerCash={profile.cash}
+          busy={shopBusy}
+          onSing={() => handleKaraokeSing(activeKaraokeId)}
+          onClose={() => setActiveKaraokeId(null)}
+        />
+      )}
+
+      {showHiddenVenue && (
+        <HiddenVenueModal
+          playerCash={profile.cash}
+          busy={shopBusy}
+          onEnter={handleHiddenVenueVisit}
+          onClose={() => setShowHiddenVenue(false)}
+        />
+      )}
+
+      {masjidBanner && <MasjidActionBanner kind={masjidBanner} />}
     </div>
   );
 }

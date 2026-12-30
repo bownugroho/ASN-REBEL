@@ -36,7 +36,7 @@ export const OFFICE_INTERIOR_ORIGIN = new THREE.Vector3(148, -64, 0);
 export const OFFICE_HALF_W = 13.5;
 export const OFFICE_HALF_D = 10.5;
 export const OFFICE_EXIT_POS = { x: 0, z: 9.2 };
-export const OFFICE_SPAWN_POS = { x: 0, z: 7.2, angle: -Math.PI / 2 };
+export const OFFICE_SPAWN_POS = { x: 0, z: 4.8, angle: -Math.PI / 2 };
 export const OFFICE_ATTENDANCE_POS = { x: -10.8, z: 5.0 };
 export const OFFICE_BANK_TELLER_POS = { x: 0, z: -2.4 };
 
@@ -204,6 +204,7 @@ export interface OfficeInteriorSystem {
   update: (dt: number, playerLocalX: number, playerLocalZ: number) => void;
   canWalkTo: (x: number, z: number, radius?: number) => boolean;
   findNearestCoworker: (x: number, z: number, maxDist?: number) => OfficeCoworkerDef | null;
+  getCoworkerById: (id: string) => OfficeCoworkerDef | null;
   isNearAttendance: (x: number, z: number, maxDist?: number) => boolean;
   isNearBankTeller: (x: number, z: number, maxDist?: number) => boolean;
   isNearExit: (x: number, z: number, maxDist?: number) => boolean;
@@ -261,19 +262,44 @@ export function createOfficeInterior(
 
   // Reusable shared materials
   const floorMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#e5e7eb', roughness: 0.34, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({
+      color: '#dde2e8',
+      roughness: 0.38,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    })
   );
   const wallMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.85, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({
+      color: '#eceff3',
+      roughness: 0.88,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    })
   );
   const accentMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#d97706', roughness: 0.48, metalness: 0.1 })
+    new THREE.MeshStandardMaterial({
+      color: '#d97706',
+      roughness: 0.48,
+      metalness: 0.1,
+      side: THREE.DoubleSide,
+    })
   );
   const secondaryMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#92400e', roughness: 0.55, metalness: 0.08 })
+    new THREE.MeshStandardMaterial({
+      color: '#92400e',
+      roughness: 0.55,
+      metalness: 0.08,
+      side: THREE.DoubleSide,
+    })
   );
   const deskWoodMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.5, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({
+      color: '#e2e8f0',
+      roughness: 0.5,
+      metalness: 0.05,
+      side: THREE.DoubleSide,
+    })
   );
   const metalMat = trackMat(
     new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.5, metalness: 0.35 })
@@ -307,7 +333,7 @@ export function createOfficeInterior(
   runner.position.set(0, 0.014, 1.0);
   const runnerInner = new THREE.Mesh(
     trackGeo(new THREE.PlaneGeometry(2.8, 15.2)),
-    trackMat(new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.36 }))
+    trackMat(new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.36, side: THREE.DoubleSide }))
   );
   runnerInner.rotation.x = -Math.PI / 2;
   runnerInner.position.set(0, 0.018, 1.0);
@@ -348,7 +374,7 @@ export function createOfficeInterior(
   group.add(nBand, wBand, eBand);
 
   // Main dynamic header sign board behind reception/workspace
-  const headerSignMat = trackMat(new THREE.MeshBasicMaterial({ color: '#ffffff' }));
+  const headerSignMat = trackMat(new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide }));
   const headerSign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(14.0, 2.3)), headerSignMat);
   headerSign.position.set(0, 4.5, -OFFICE_HALF_D + 0.12);
   group.add(headerSign);
@@ -496,7 +522,7 @@ export function createOfficeInterior(
   const exitSignTex = trackTex(createSignTex('KELUAR GEDUNG', 'Tekan [E] kembali ke Indramayu', '#10b981', '#0f172a'));
   const exitSign = new THREE.Mesh(
     trackGeo(new THREE.PlaneGeometry(4.2, 1.05)),
-    trackMat(new THREE.MeshBasicMaterial({ map: exitSignTex }))
+    trackMat(new THREE.MeshBasicMaterial({ map: exitSignTex, side: THREE.DoubleSide }))
   );
   exitSign.rotation.y = Math.PI;
   exitSign.position.set(OFFICE_EXIT_POS.x, 3.85, OFFICE_HALF_D - 0.14);
@@ -508,6 +534,7 @@ export function createOfficeInterior(
         transparent: true,
         opacity: 0.36,
         depthWrite: false,
+        side: THREE.DoubleSide,
       })
     )
   );
@@ -619,7 +646,7 @@ export function createOfficeInterior(
 
       const label = createCharacterLabelSprite(`${s.name} · ${s.role}`, preset.accent);
       label.position.set(spot.x, 2.52, spot.z);
-      label.scale.set(4.1, 0.85, 1);
+      label.scale.set(1.95, 0.42, 1);
       coworkerContainer.add(label);
 
       activeCoworkers.push({
@@ -711,6 +738,7 @@ export function createOfficeInterior(
     },
     canWalkTo,
     findNearestCoworker,
+    getCoworkerById: (id: string) => activeCoworkers.find((c) => c.def.id === id)?.def || null,
     isNearAttendance,
     isNearBankTeller,
     isNearExit,

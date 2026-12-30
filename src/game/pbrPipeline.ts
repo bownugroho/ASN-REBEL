@@ -261,23 +261,50 @@ export function paintIndramayuRoadMarkings(
   size: number,
   orient: 'h' | 'v' | 'junction'
 ): void {
-  // Subtle dark rubber tire wear tracks
+  // Subtle dark rubber tire wear tracks along both wheels of each lane
   ctx.save();
-  ctx.fillStyle = 'rgba(15, 17, 22, 0.22)';
   if (orient === 'h') {
-    ctx.fillRect(0, size * 0.26, size, size * 0.08);
-    ctx.fillRect(0, size * 0.66, size, size * 0.08);
+    for (const cy of [0.21, 0.34, 0.66, 0.79]) {
+      ctx.fillStyle = 'rgba(14, 16, 22, 0.16)';
+      ctx.fillRect(0, size * (cy - 0.03), size, size * 0.06);
+    }
   } else if (orient === 'v') {
-    ctx.fillRect(size * 0.26, 0, size * 0.08, size);
-    ctx.fillRect(size * 0.66, 0, size * 0.08, size);
+    for (const cx of [0.21, 0.34, 0.66, 0.79]) {
+      ctx.fillStyle = 'rgba(14, 16, 22, 0.16)';
+      ctx.fillRect(size * (cx - 0.03), 0, size * 0.06, size);
+    }
   }
 
-  // Slight tropical dust along outer gutters
-  const gradL = ctx.createLinearGradient(0, 0, orient === 'v' ? size * 0.14 : 0, orient === 'h' ? size * 0.14 : 0);
-  gradL.addColorStop(0, 'rgba(148, 128, 102, 0.32)');
-  gradL.addColorStop(1, 'rgba(148, 128, 102, 0)');
-  ctx.fillStyle = gradL;
-  ctx.fillRect(0, 0, size, size);
+  // Subtle dusty & damp tropical gutter shading along BOTH road edges
+  if (orient === 'h') {
+    const gTop = ctx.createLinearGradient(0, 0, 0, size * 0.16);
+    gTop.addColorStop(0, 'rgba(122, 108, 86, 0.34)');
+    gTop.addColorStop(0.55, 'rgba(34, 36, 32, 0.14)');
+    gTop.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = gTop;
+    ctx.fillRect(0, 0, size, size * 0.16);
+
+    const gBot = ctx.createLinearGradient(0, size, 0, size * 0.84);
+    gBot.addColorStop(0, 'rgba(122, 108, 86, 0.32)');
+    gBot.addColorStop(0.55, 'rgba(34, 36, 32, 0.14)');
+    gBot.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = gBot;
+    ctx.fillRect(0, size * 0.84, size, size * 0.16);
+  } else if (orient === 'v') {
+    const gLeft = ctx.createLinearGradient(0, 0, size * 0.16, 0);
+    gLeft.addColorStop(0, 'rgba(122, 108, 86, 0.34)');
+    gLeft.addColorStop(0.55, 'rgba(34, 36, 32, 0.14)');
+    gLeft.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = gLeft;
+    ctx.fillRect(0, 0, size * 0.16, size);
+
+    const gRight = ctx.createLinearGradient(size, 0, size * 0.84, 0);
+    gRight.addColorStop(0, 'rgba(122, 108, 86, 0.32)');
+    gRight.addColorStop(0.55, 'rgba(34, 36, 32, 0.14)');
+    gRight.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = gRight;
+    ctx.fillRect(size * 0.84, 0, size * 0.16, size);
+  }
 
   if (orient !== 'junction') {
     // Faded white shoulder lines

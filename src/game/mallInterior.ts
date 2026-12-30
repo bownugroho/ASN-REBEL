@@ -30,7 +30,7 @@ export const MALL_INTERIOR_ORIGIN = new THREE.Vector3(0, -64, 0);
 export const MALL_HALF_W = 14.5;
 export const MALL_HALF_D = 11.0;
 export const MALL_EXIT_POS = { x: 0, z: 9.8 };
-export const MALL_SPAWN_POS = { x: 0, z: 7.4, angle: -Math.PI / 2 }; // faces -Z (into atrium)
+export const MALL_SPAWN_POS = { x: 0, z: 5.5, angle: -Math.PI / 2 }; // faces -Z (into atrium)
 
 export const MALL_VENDORS: MallVendorDef[] = [
   {
@@ -233,23 +233,26 @@ export function createMallInterior(
   const floorMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: floorTex,
-      roughness: 0.24,
-      metalness: 0.08,
-      envMapIntensity: 0.95,
+      roughness: 0.28,
+      metalness: 0.05,
+      envMapIntensity: 0.7,
+      side: THREE.DoubleSide,
     })
   );
   const wallMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: '#f5f2eb',
-      roughness: 0.82,
+      color: '#eae6de',
+      roughness: 0.86,
       metalness: 0.02,
+      side: THREE.DoubleSide,
     })
   );
   const ceilingMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: '#e8e4da',
-      roughness: 0.9,
+      color: '#e5e1d8',
+      roughness: 0.92,
       metalness: 0.02,
+      side: THREE.DoubleSide,
     })
   );
   const pillarMat = trackMat(
@@ -328,7 +331,7 @@ export function createMallInterior(
   // Skylight central ceiling feature & warm emissive LED strip rows
   const skyPanel = new THREE.Mesh(
     trackGeo(new THREE.PlaneGeometry(11.5, 14.5)),
-    trackMat(new THREE.MeshBasicMaterial({ color: '#e6f3ff' }))
+    trackMat(new THREE.MeshBasicMaterial({ color: '#e6f3ff', side: THREE.DoubleSide }))
   );
   skyPanel.rotation.x = Math.PI / 2;
   skyPanel.position.y = wallH - 0.05;
@@ -358,7 +361,7 @@ export function createMallInterior(
   );
   const atriumSign = new THREE.Mesh(
     trackGeo(new THREE.PlaneGeometry(10.5, 2.5)),
-    trackMat(new THREE.MeshBasicMaterial({ map: atriumTex }))
+    trackMat(new THREE.MeshBasicMaterial({ map: atriumTex, side: THREE.DoubleSide }))
   );
   atriumSign.position.set(0, 5.4, -MALL_HALF_D + 0.08);
   group.add(atriumSign);
@@ -398,7 +401,7 @@ export function createMallInterior(
   // Central atrium carpet runner + island seating bench + potted indoor plants
   const carpet = new THREE.Mesh(
     trackGeo(new THREE.PlaneGeometry(3.8, 16.5)),
-    trackMat(new THREE.MeshStandardMaterial({ color: '#991b1b', roughness: 0.92, metalness: 0.0 }))
+    trackMat(new THREE.MeshStandardMaterial({ color: '#991b1b', roughness: 0.92, metalness: 0.0, side: THREE.DoubleSide }))
   );
   carpet.rotation.x = -Math.PI / 2;
   carpet.position.set(0, 0.02, 1.0);
@@ -546,7 +549,7 @@ export function createMallInterior(
     // Vendor floating name hint above booth
     const sprite = createCharacterLabelSprite(v.name, v.accentColor);
     sprite.position.set(v.x + dir * 0.8, 3.0, v.z);
-    sprite.scale.set(4.6, 0.95, 1);
+    sprite.scale.set(2.1, 0.44, 1);
     group.add(sprite);
 
     vendorRigs.push({ def: v, rig, phase: idx * 1.6, lastWaveAt: -10 });

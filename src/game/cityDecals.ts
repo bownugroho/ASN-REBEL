@@ -176,6 +176,72 @@ function createPosterWallTexture(variant: number): THREE.CanvasTexture {
   });
 }
 
+function createAsphaltPatchTexture(): THREE.CanvasTexture {
+  return makeTex(128, 128, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(20, 22, 27, 0.64)';
+    ctx.beginPath();
+    ctx.moveTo(18, 30);
+    ctx.lineTo(96, 16);
+    ctx.lineTo(114, 58);
+    ctx.lineTo(100, 108);
+    ctx.lineTo(28, 100);
+    ctx.lineTo(12, 64);
+    ctx.closePath();
+    ctx.fill();
+    // Subtle tar seam outline
+    ctx.strokeStyle = 'rgba(10, 11, 14, 0.78)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    // Coarse gravel highlight speckles
+    for (let i = 0; i < 60; i++) {
+      const px = 22 + seeded(i * 11 + 3) * 84;
+      const py = 24 + seeded(i * 17 + 7) * 76;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(92,98,108,0.22)' : 'rgba(14,16,20,0.28)';
+      ctx.fillRect(px, py, 3, 2);
+    }
+  });
+}
+
+function createCrosswalkTexture(): THREE.CanvasTexture {
+  return makeTex(256, 128, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    for (let i = 0; i < 6; i++) {
+      const sy = 8 + i * 20;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(236, 232, 222, 0.62)' : 'rgba(224, 220, 208, 0.54)';
+      ctx.fillRect(10, sy, w - 20, 11);
+      // Tire wear scuffs eroding the faded paint naturally
+      ctx.fillStyle = 'rgba(38, 42, 48, 0.32)';
+      ctx.fillRect(58, sy, 28, 11);
+      ctx.fillRect(162, sy, 34, 11);
+      for (let j = 0; j < 7; j++) {
+        const px = 16 + seeded(i * 19 + j * 7) * (w - 38);
+        ctx.fillRect(px, sy + seeded(i * 13 + j) * 4, 8 + (j % 6), 5);
+      }
+    }
+  });
+}
+
+function createGutterWearTexture(): THREE.CanvasTexture {
+  return makeTex(256, 64, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0.0, 'rgba(66, 58, 42, 0.48)');
+    g.addColorStop(0.45, 'rgba(54, 62, 42, 0.28)');
+    g.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 24; i++) {
+      const px = seeded(i * 23) * w;
+      const py = seeded(i * 31) * 32;
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(138, 108, 56, 0.45)' : 'rgba(34, 38, 30, 0.38)';
+      ctx.beginPath();
+      ctx.ellipse(px, py, 6 + (i % 6), 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+}
+
 export interface CityDecalSystem {
   group: THREE.Group;
   dispose: () => void;
@@ -249,8 +315,11 @@ export function createCityDecalSystem(
     }
   }
 
-  // 2) Asphalt cracks & rubber tire skid marks on road segments
+  // 2) Asphalt cracks, weathered patches, tire tracks, faded crosswalks & gutter wear
   const crackMats: THREE.Matrix4[] = [];
+  const patchMats: THREE.Matrix4[] = [];
+  const crosswalkMats: THREE.Matrix4[] = [];
+  const gutterMats: THREE.Matrix4[] = [];
   const tireMats: THREE.Matrix4[] = [];
   const drainMats: THREE.Matrix4[] = [];
   const wearMats: THREE.Matrix4[] = [];
@@ -292,6 +361,26 @@ export function createCityDecalSystem(
         tireMats.push(dummy.matrix.clone());
       }
 
+      // Weathered asphalt patch repairs breaking up uniform blacktop
+      if (seeded(rIdx * 29 + s * 13) > 0.48) {
+        dummy.position.set(wx(gx + (seeded(s * 5) - 0.5) * 28), ROAD_Y + 0.001, wz(gy + (seeded(s * 7) - 0.5) * 28));
+        dummy.rotation.set(0, seeded(rIdx * 7 + s * 11) * Math.PI * 2, 0);
+        dummy.scale.set(2.4 + seeded(rIdx * 3 + s) * 2.2, 1, 1.8 + seeded(rIdx * 9 + s) * 1.6);
+        dummy.updateMatrix();
+        patchMats.push(dummy.matrix.clone());
+      }
+
+      // Faded zebra crosswalks spaced naturally near major road segments
+      if (s === 1 || (s % 4 === 0 && seeded(rIdx * 11 + s) > 0.35)) {
+        const cx = isH ? r.x + r.w * t : r.x + r.w / 2;
+        const cy = isH ? r.y + r.h / 2 : r.y + r.h * t;
+        dummy.position.set(wx(cx), ROAD_Y + 0.003, wz(cy));
+        dummy.rotation.set(0, isH ? 0 : Math.PI / 2, 0);
+        dummy.scale.set(3.2, 1, (isH ? r.h : r.w) * SCALE * 0.88);
+        dummy.updateMatrix();
+        crosswalkMats.push(dummy.matrix.clone());
+      }
+
       // Curb storm-drain grates & dark drainage stains right against road edges
       const side = s % 2 === 0 ? 1 : -1;
       const dx = isH ? gx : r.x + (side > 0 ? r.w - 8 : 8);
@@ -301,6 +390,15 @@ export function createCityDecalSystem(
       dummy.scale.set(1.5, 1, 0.85);
       dummy.updateMatrix();
       drainMats.push(dummy.matrix.clone());
+
+      // Damp/dusty gutter wear strip hugging the curb edge
+      const gxEdge = isH ? gx : r.x + (side > 0 ? r.w - 6 : 6);
+      const gyEdge = isH ? r.y + (side > 0 ? r.h - 6 : 6) : gy;
+      dummy.position.set(wx(gxEdge), ROAD_Y + 0.001, wz(gyEdge));
+      dummy.rotation.set(0, isH ? (side > 0 ? Math.PI : 0) : (side > 0 ? Math.PI / 2 : -Math.PI / 2), 0);
+      dummy.scale.set(8.5 + seeded(rIdx + s * 5) * 3.5, 1, 1.35);
+      dummy.updateMatrix();
+      gutterMats.push(dummy.matrix.clone());
 
       // Sidewalk dust/leaf-litter scuff decals right outside road curb
       const swX = isH ? gx : r.x + (side > 0 ? r.w + 11 : -11);
@@ -338,6 +436,9 @@ export function createCityDecalSystem(
 
   addInstanced(planeGeo, makeDecalMat(createOilStainTexture(), 0.78, -5), oilMats);
   addInstanced(planeGeo, makeDecalMat(createAsphaltCrackTexture(), 0.72, -5), crackMats);
+  addInstanced(planeGeo, makeDecalMat(createAsphaltPatchTexture(), 0.74, -4), patchMats);
+  addInstanced(planeGeo, makeDecalMat(createCrosswalkTexture(), 0.82, -7), crosswalkMats);
+  addInstanced(planeGeo, makeDecalMat(createGutterWearTexture(), 0.72, -4), gutterMats);
   addInstanced(planeGeo, makeDecalMat(createTireMarkTexture(), 0.62, -6), tireMats);
   addInstanced(planeGeo, makeDecalMat(createDrainGrateTexture(), 0.90, -6), drainMats);
   addInstanced(planeGeo, makeDecalMat(createSidewalkWearTexture(), 0.68, -4), wearMats);
