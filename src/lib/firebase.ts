@@ -467,7 +467,7 @@ export async function saveMissionReward(params: {
   const nextXp = params.current.xp + Math.max(0, Math.min(1200, Math.round(params.rewardXp)));
   const nextRebel = params.current.rebelScore + Math.max(0, Math.min(500, Math.round(params.rewardRebel)));
   const nextMissions = params.current.missionsCompleted + 1;
-  const nextEnergy = Math.max(10, Math.min(100, Math.round(params.current.energy - params.energyCost)));
+  const nextEnergy = Math.max(0, Math.min(100, Math.round(params.current.energy - params.energyCost)));
 
   const charRef = doc(db, 'characters', params.current.uid);
   const lbRef = doc(db, 'leaderboard', params.current.uid);

@@ -1,4 +1,4 @@
-import type { ActivityKind, AgencyId, NpcRole, ShopId, VehicleKind } from './types.ts';
+import { PROPERTY_LISTINGS, type ActivityKind, type AgencyId, type NpcRole, type ShopId, type VehicleKind } from './types.ts';
 
 export const WORLD_WIDTH = 4200;
 export const WORLD_HEIGHT = 3400;
@@ -190,58 +190,65 @@ export const RIVER_CENTER_X = (y: number): number => {
 export const RIVER_HALF_WIDTH = 95;
 
 export const BRIDGES: BridgeZone[] = [
+  { id: 'bridge_rsud', name: 'Jembatan Cimanuk RSUD', x: 2340, y: 224, w: 320, h: 64 },
   { id: 'bridge_north', name: 'Jembatan Cimanuk Utara', x: 2300, y: 780, w: 360, h: 120 },
   { id: 'bridge_main', name: 'Jembatan Cimanuk Utama', x: 2260, y: 1140, w: 380, h: 128 },
   { id: 'bridge_south', name: 'Jembatan Karangsong Baru', x: 2320, y: 1710, w: 380, h: 120 },
 ];
 
 export const ROADS: RoadRect[] = [
-  { x: 340, y: 232, w: 1866, h: 48, orientation: 'h', label: 'Jl. Lingkar Utara · MPP / GOR', lanes: 2, isArterial: false },
+  { x: 340, y: 232, w: 2758, h: 48, orientation: 'h', label: 'Jl. Lingkar Utara · MPP / GOR / RSUD', lanes: 2, isArterial: false },
   { x: 180, y: 420, w: 2150, h: 96, orientation: 'h', label: 'Jl. DI Panjaitan', lanes: 2, isArterial: false },
-  { x: 2740, y: 484, w: 358, h: 40, orientation: 'h', label: 'Jl. Kampung Timur Utara', lanes: 1, isArterial: false },
+  { x: 2740, y: 438, w: 358, h: 86, orientation: 'h', label: 'Jl. RSUD & Kampung Timur Utara', lanes: 2, isArterial: false },
   { x: 180, y: 790, w: 3256, h: 100, orientation: 'h', label: 'Jl. Letjen MT Haryono', lanes: 2, isArterial: true },
-  { x: 180, y: 1150, w: 3280, h: 108, orientation: 'h', label: 'Jl. Jenderal Sudirman · Karangsong', lanes: 2, isArterial: true },
+  { x: 180, y: 1150, w: 1096, h: 108, orientation: 'h', label: 'Jl. Jend. Sudirman', lanes: 2, isArterial: true },
+  { x: 1276, y: 1150, w: 2184, h: 108, orientation: 'h', label: 'Jl. Mayjen Sutoyo · Karangsong', lanes: 2, isArterial: true },
   { x: 3340, y: 1466, w: 376, h: 38, orientation: 'h', label: 'Jl. Akses Pasar Ikan', lanes: 1, isArterial: false },
   { x: 180, y: 1490, w: 2180, h: 96, orientation: 'h', label: 'Jl. Gatot Subroto', lanes: 2, isArterial: false },
-  { x: 180, y: 1720, w: 3256, h: 96, orientation: 'h', label: 'Jl. Olahraga / Jl. Golf', lanes: 2, isArterial: true },
-  { x: 180, y: 2080, w: 2240, h: 110, orientation: 'h', label: 'Jl. Soekarno Hatta', lanes: 2, isArterial: true },
+  { x: 180, y: 1802, w: 1096, h: 96, orientation: 'h', label: 'Jl. Soekarno-Hatta', lanes: 2, isArterial: true },
+  { x: 1276, y: 1802, w: 930, h: 96, orientation: 'h', label: 'Jl. Olahraga · Karanganyar', lanes: 2, isArterial: true },
+  { x: 2206, y: 1720, w: 1230, h: 96, orientation: 'h', label: 'Jl. Golf / Jembatan Karangsong', lanes: 2, isArterial: true },
+  { x: 180, y: 2080, w: 2240, h: 110, orientation: 'h', label: 'Jl. Soekarno-Hatta Selatan', lanes: 2, isArterial: true },
+  { x: 2740, y: 2092, w: 696, h: 56, orientation: 'h', label: 'Jl. Pesisir Karangsong Selatan', lanes: 2, isArterial: false },
   { x: 340, y: 2490, w: 1866, h: 98, orientation: 'h', label: 'Jl. Raya Jatibarang', lanes: 2, isArterial: false },
+  { x: 340, y: 2878, w: 430, h: 64, orientation: 'h', label: 'Jl. Akses Perum Barat', lanes: 2, isArterial: false },
   { x: 770, y: 2840, w: 1436, h: 102, orientation: 'h', label: 'Jl. Stasiun Jatibarang', lanes: 2, isArterial: false },
 
-  { x: 340, y: 232, w: 96, h: 2356, orientation: 'v', label: 'Jl. Pantura Barat', lanes: 2, isArterial: false },
+  { x: 340, y: 232, w: 96, h: 2710, orientation: 'v', label: 'Jl. Pantura Barat', lanes: 2, isArterial: false },
   { x: 770, y: 232, w: 104, h: 2710, orientation: 'v', label: 'Jl. RA Kartini', lanes: 2, isArterial: false },
   { x: 1180, y: 232, w: 96, h: 2710, orientation: 'v', label: 'Jl. Ahmad Yani', lanes: 2, isArterial: true },
   { x: 1660, y: 232, w: 104, h: 2710, orientation: 'v', label: 'Jl. Golf Raya', lanes: 2, isArterial: true },
   { x: 2110, y: 232, w: 96, h: 2710, orientation: 'v', label: 'Jl. Cimanuk Barat', lanes: 2, isArterial: false },
-  { x: 2740, y: 492, w: 96, h: 1324, orientation: 'v', label: 'Jl. Bantaran Timur', lanes: 2, isArterial: false },
-  { x: 3042, y: 492, w: 56, h: 398, orientation: 'v', label: 'Jl. Tambak Karangsong Utara', lanes: 1, isArterial: false },
-  { x: 3042, y: 1490, w: 56, h: 326, orientation: 'v', label: 'Jl. Tambak Karangsong Selatan', lanes: 1, isArterial: false },
-  { x: 3340, y: 790, w: 96, h: 1026, orientation: 'v', label: 'Jl. Pantai Karangsong', lanes: 2, isArterial: false },
+  { x: 2740, y: 232, w: 96, h: 1916, orientation: 'v', label: 'Jl. Bantaran Timur', lanes: 2, isArterial: false },
+  { x: 3042, y: 232, w: 56, h: 658, orientation: 'v', label: 'Jl. Tambak Karangsong Utara', lanes: 1, isArterial: false },
+  { x: 3042, y: 1490, w: 56, h: 658, orientation: 'v', label: 'Jl. Tambak Karangsong Selatan', lanes: 1, isArterial: false },
+  { x: 3340, y: 790, w: 96, h: 1358, orientation: 'v', label: 'Jl. Pantai Karangsong', lanes: 2, isArterial: false },
 ];
 
 export const BUNDERAN_MANGGA = { x: 822, y: 1850, outerR: 120, innerR: 54 };
 
 export const PARKS: ParkZone[] = [
-  { x: 1300, y: 1282, w: 336, h: 184, label: 'Alun-Alun Puspa Wangi', hasFountain: true, color: '#2e633b' },
+  { x: 1300, y: 1282, w: 336, h: 184, label: 'Alun-Alun Indramayu', hasFountain: false, color: '#2e633b' },
   { x: 2230, y: 914, w: 130, h: 212, label: 'Taman Cimanuk', color: '#2c6e49' },
   { x: 2230, y: 1282, w: 130, h: 184, label: 'Dermaga Cimanuk', color: '#34623f' },
   { x: 1790, y: 2216, w: 294, h: 248, label: 'Pelataran Islamic Centre', hasFountain: true, color: '#365b45' },
-  { x: 462, y: 1842, w: 224, h: 212, label: 'Kebun Mangga Indramayu', color: '#285230' },
+  { x: 462, y: 1922, w: 224, h: 132, label: 'Kebun Mangga Indramayu', color: '#285230' },
   { x: 1790, y: 542, w: 134, h: 112, label: 'Taman Kota Lama', color: '#2c5c38' },
   { x: 2862, y: 918, w: 452, h: 206, label: 'Hutan Mangrove Utara', color: '#235939' },
   { x: 2862, y: 1284, w: 452, h: 206, label: 'Hutan Mangrove Selatan', color: '#235939' },
   { x: 1302, y: 2614, w: 332, h: 200, label: 'Taman Stasiun Jatibarang', color: '#2c613b' },
+  { x: 1794, y: 1918, w: 230, h: 138, label: 'Taman Karanganyar', hasFountain: true, color: '#2e633b' },
 ];
 
 export const BUILDINGS: BuildingRect[] = [
   // === 7 ASN AGENCIES (strictly >= 22 units clear of every road edge, with dedicated parking plots!) ===
-  { id: 'b_pemda', name: 'Pemda Indramayu / Pendopo', shortLabel: 'PEMDA & PENDOPO', x: 1316, y: 914, w: 304, h: 150, height: 118, roofColor: '#9a3412', wallColor: '#f5f2eb', kind: 'pendopo', agencyId: 'pemda', hasFlag: true, facadeImage: '/src/assets/images/facade_pendopo_indramayu_1798209039374.jpg' },
-  { id: 'b_kejaksaan', name: 'Kejaksaan Negeri Indramayu', shortLabel: 'KEJAKSAAN NEGERI', x: 904, y: 916, w: 238, h: 146, height: 108, roofColor: '#1e293b', wallColor: '#e2e8f0', kind: 'agency', agencyId: 'kejaksaan', hasFlag: true },
-  { id: 'b_pengadilan', name: 'Pengadilan Negeri Indramayu', shortLabel: 'PENGADILAN NEGERI', x: 1796, y: 1284, w: 204, h: 178, height: 116, roofColor: '#334155', wallColor: '#f5f0e6', kind: 'agency', agencyId: 'pengadilan', hasFlag: true, facadeImage: '/src/assets/images/facade_pengadilan_indramayu_1798209062866.jpg' },
-  { id: 'b_bpn', name: 'ATR/BPN Indramayu', shortLabel: 'ATR / BPN', x: 1314, y: 1906, w: 232, h: 146, height: 98, roofColor: '#0c4a6e', wallColor: '#f1f5f9', kind: 'agency', agencyId: 'bpn', hasFlag: true },
-  { id: 'b_kpu', name: 'KPU Kabupaten Indramayu', shortLabel: 'KPU INDRAMAYU', x: 906, y: 1852, w: 178, h: 144, height: 98, roofColor: '#7f1d1d', wallColor: '#faf7f2', kind: 'agency', agencyId: 'kpu', hasFlag: true },
-  { id: 'b_kemenag', name: 'Kementerian Agama Indramayu', shortLabel: 'KEMENAG', x: 1794, y: 1906, w: 214, h: 146, height: 102, roofColor: '#065f46', wallColor: '#f8fafc', kind: 'agency', agencyId: 'kemenag', hasFlag: true },
-  { id: 'b_sekolah', name: 'SMAN 1 Indramayu (Guru)', shortLabel: 'SMAN 1 · GURU', x: 1306, y: 2278, w: 266, h: 146, height: 98, roofColor: '#1e3a8a', wallColor: '#f1f5f9', kind: 'school', agencyId: 'guru', hasFlag: true },
+  { id: 'b_pemda', name: 'Kantor Bupati Indramayu (No. 1E)', shortLabel: 'KANTOR BUPATI', x: 1316, y: 914, w: 304, h: 150, height: 118, roofColor: '#9a3412', wallColor: '#f5f2eb', kind: 'pendopo', agencyId: 'pemda', hasFlag: true, facadeImage: '/src/assets/images/facade_pendopo_indramayu_1798209039374.jpg' },
+  { id: 'b_kejaksaan', name: 'Kejaksaan Negeri Indramayu (No. 234)', shortLabel: 'KEJAKSAAN NEGERI', x: 904, y: 916, w: 238, h: 146, height: 108, roofColor: '#1e293b', wallColor: '#e2e8f0', kind: 'agency', agencyId: 'kejaksaan', hasFlag: true },
+  { id: 'b_pengadilan', name: 'Pengadilan Negeri Indramayu (No. 183)', shortLabel: 'PENGADILAN NEGERI', x: 904, y: 1330, w: 238, h: 136, height: 116, roofColor: '#334155', wallColor: '#f5f0e6', kind: 'agency', agencyId: 'pengadilan', hasFlag: true, facadeImage: '/src/assets/images/facade_pengadilan_indramayu_1798209062866.jpg' },
+  { id: 'b_kemenag', name: 'Kantor Kemenag Indramayu (No. 3)', shortLabel: 'KEMENAG NO. 3', x: 1298, y: 1958, w: 160, h: 98, height: 102, roofColor: '#065f46', wallColor: '#f8fafc', kind: 'agency', agencyId: 'kemenag', hasFlag: true },
+  { id: 'b_bpn', name: 'ATR/BPN Indramayu', shortLabel: 'ATR / BPN', x: 1474, y: 1958, w: 164, h: 98, height: 98, roofColor: '#0c4a6e', wallColor: '#f1f5f9', kind: 'agency', agencyId: 'bpn', hasFlag: true },
+  { id: 'b_kpu', name: 'KPU Kabupaten Indramayu (No. 1)', shortLabel: 'KPU NO. 1', x: 962, y: 1964, w: 190, h: 90, height: 98, roofColor: '#7f1d1d', wallColor: '#faf7f2', kind: 'agency', agencyId: 'kpu', hasFlag: true },
+  { id: 'b_sekolah', name: 'SMA Negeri 1 Indramayu (No. 2)', shortLabel: 'SMAN 1 NO. 2', x: 904, y: 2278, w: 252, h: 148, height: 98, roofColor: '#1e3a8a', wallColor: '#f1f5f9', kind: 'school', agencyId: 'guru', hasFlag: true },
 
   // === COMMERCIAL: MALL, SWALAYAN YOGYA & SURYA, CAFE, SHOWROOM ===
   { id: 'b_mall', name: 'Mall Indramayu', shortLabel: 'MALL INDRAMAYU', x: 1794, y: 916, w: 206, h: 152, height: 172, roofColor: '#92400e', wallColor: '#b45309', kind: 'mall', shopId: 'mall', facadeImage: '/src/assets/images/facade_mall_indramayu_1798209038786.jpg' },
@@ -253,13 +260,13 @@ export const BUILDINGS: BuildingRect[] = [
   // === MINIMARKET (ALFAMART, INDOMARET, VANTIARA) & SPORT CENTER ===
   { id: 'b_alfamart', name: 'Alfamart Sudirman', shortLabel: 'ALFAMART', x: 186, y: 1018, w: 124, h: 66, height: 60, roofColor: '#dc2626', wallColor: '#f8fafc', kind: 'minimarket', shopId: 'alfamart' },
   { id: 'b_indomaret', name: 'Indomaret Margadadi', shortLabel: 'INDOMARET', x: 1948, y: 544, w: 124, h: 78, height: 62, roofColor: '#1d4ed8', wallColor: '#f8fafc', kind: 'minimarket', shopId: 'indomaret' },
-  { id: 'b_vantiara', name: 'Vantiara Mart Indramayu', shortLabel: 'VANTIARA', x: 186, y: 1848, w: 124, h: 74, height: 62, roofColor: '#0f766e', wallColor: '#f8fafc', kind: 'minimarket', shopId: 'vantiara' },
+  { id: 'b_vantiara', name: 'Vantiara Mart Indramayu', shortLabel: 'VANTIARA', x: 186, y: 1924, w: 124, h: 74, height: 62, roofColor: '#0f766e', wallColor: '#f8fafc', kind: 'minimarket', shopId: 'vantiara' },
   { id: 'b_sport_center', name: 'Sport Center Indramayu (GOR)', shortLabel: 'SPORT CENTER', x: 1304, y: 92, w: 332, h: 110, height: 68, roofColor: '#0284c7', wallColor: '#e2e8f0', kind: 'sport_center' },
   { id: 'b_mpp', name: 'Mall Pelayanan Publik Indramayu', shortLabel: 'MALL PELAYANAN PUBLIK', x: 904, y: 92, w: 244, h: 96, height: 108, roofColor: '#1e3a8a', wallColor: '#f8fafc', kind: 'mpp', hasFlag: true },
-  { id: 'b_bank_bri', name: 'Bank BRI Cabang Indramayu', shortLabel: 'BANK BRI', x: 904, y: 2356, w: 196, h: 106, height: 96, roofColor: '#003d79', wallColor: '#f8fafc', kind: 'bank' },
+  { id: 'b_bank_bri', name: 'Bank BRI Cabang Indramayu', shortLabel: 'BANK BRI', x: 1306, y: 2348, w: 196, h: 108, height: 96, roofColor: '#003d79', wallColor: '#f8fafc', kind: 'bank' },
 
   // === ICONIC LANDMARKS ===
-  { id: 'b_masjid_agung', name: 'Masjid Agung Indramayu', shortLabel: 'MASJID AGUNG', x: 916, y: 1286, w: 184, h: 168, height: 112, roofColor: '#15803d', wallColor: '#f8fafc', kind: 'mosque' },
+  { id: 'b_masjid_agung', name: 'Masjid Agung Indramayu', shortLabel: 'MASJID AGUNG', x: 1796, y: 1284, w: 196, h: 178, height: 112, roofColor: '#15803d', wallColor: '#f8fafc', kind: 'mosque' },
   { id: 'b_islamic_centre', name: 'Islamic Centre Syekh Abdul Manan', shortLabel: 'ISLAMIC CENTRE', x: 1812, y: 2278, w: 266, h: 170, height: 128, roofColor: '#059669', wallColor: '#f8fafc', kind: 'mosque', facadeImage: '/src/assets/images/facade_islamic_indramayu_1798209039859.jpg' },
   { id: 'b_pasar', name: 'Pasar Baru Indramayu', shortLabel: 'PASAR BARU', x: 468, y: 1282, w: 254, h: 124, height: 78, roofColor: '#9a3412', wallColor: '#e5ddd5', kind: 'landmark' },
 
@@ -302,9 +309,9 @@ export const BUILDINGS: BuildingRect[] = [
   { id: 'h7', name: 'Ruko Kartini Selatan', x: 468, y: 1612, w: 114, h: 82, height: 76, roofColor: '#6b7280', wallColor: '#d1d5db', kind: 'shop' },
   { id: 'h9', name: 'Kantor BPS', x: 1492, y: 1612, w: 136, h: 82, height: 84, roofColor: '#1e3a8a', wallColor: '#dbeafe', kind: 'landmark' },
   { id: 'h10', name: 'Ruko Olahraga', x: 1806, y: 1612, w: 248, h: 82, height: 80, roofColor: '#475569', wallColor: '#e2e8f0', kind: 'shop' },
-  { id: 'hs_1', name: 'Perumahan Pekandangan 1', x: 900, y: 2232, w: 82, h: 104, height: 66, roofColor: '#9a3412', wallColor: '#f5f0e6', kind: 'house' },
-  { id: 'hs_2', name: 'Perumahan Pekandangan 2', x: 992, y: 2232, w: 78, h: 104, height: 68, roofColor: '#047857', wallColor: '#ecfdf5', kind: 'house' },
-  { id: 'hs_3', name: 'Perumahan Pekandangan 3', x: 1080, y: 2232, w: 74, h: 104, height: 64, roofColor: '#7c2d12', wallColor: '#e7e0d2', kind: 'house' },
+  { id: 'hs_1', name: 'Perumahan Pekandangan 1', x: 1306, y: 2224, w: 80, h: 102, height: 66, roofColor: '#9a3412', wallColor: '#f5f0e6', kind: 'house' },
+  { id: 'hs_2', name: 'Perumahan Pekandangan 2', x: 1398, y: 2224, w: 80, h: 102, height: 68, roofColor: '#047857', wallColor: '#ecfdf5', kind: 'house' },
+  { id: 'hs_3', name: 'Perumahan Pekandangan 3', x: 1490, y: 2224, w: 74, h: 102, height: 64, roofColor: '#7c2d12', wallColor: '#e7e0d2', kind: 'house' },
 
   // === KAMPUNG BANTARAN TIMUR (strictly clear of Haryono & Olahraga!) ===
   { id: 'h12', name: 'Perkampungan Timur 1', x: 2876, y: 540, w: 142, h: 100, height: 64, roofColor: '#9a3412', wallColor: '#e7e0d2', kind: 'house' },
@@ -348,10 +355,60 @@ export const BUILDINGS: BuildingRect[] = [
 ];
 
 /**
- * Dedicated paved parking lots placed strictly outside road corridors & building footprints.
- * Every parked vehicle spawns cleanly inside one of these painted bays.
+ * World-space facing direction of each building's local +Z front facade (main door, signboard, porch).
+ * Default is 'S' (rotY = 0). Buildings whose connecting street & front parking sit on the North side use 'N' (rotY = PI).
+ */
+export const BUILDING_FRONT_FACING: Record<string, 'S' | 'N'> = {
+  b_pengadilan: 'N',        // faces Jl. Jend. Sudirman across from Kejaksaan
+  b_kemenag: 'N',           // faces Jl. Olahraga
+  b_bpn: 'N',               // faces Jl. Olahraga
+  b_kpu: 'N',               // faces Jl. Soekarno-Hatta near Bundaran Mangga
+  b_sekolah: 'N',           // faces Jl. Soekarno-Hatta Selatan
+  b_showroom: 'N',          // faces Jl. Soekarno-Hatta Selatan
+  b_islamic_centre: 'N',    // faces Jl. Soekarno-Hatta Selatan
+  b_stasiun_jatibarang: 'N', // faces Jl. Stasiun Jatibarang (tracks behind)
+  b_klinik_ide: 'N',        // faces Jl. Soekarno-Hatta Selatan
+  b_gym_oxyclye: 'N',       // faces Jl. Raya Jatibarang
+  b_alfa_stasiun: 'N',      // faces Jl. Stasiun Jatibarang
+};
+
+export function getBuildingFrontRotation(b: Pick<BuildingRect, 'id'>): number {
+  return BUILDING_FRONT_FACING[b.id] === 'N' ? Math.PI : 0;
+}
+
+export function getBuildingForwardVec(b: Pick<BuildingRect, 'id'>): { x: number; y: number } {
+  const rotY = getBuildingFrontRotation(b);
+  return { x: Math.sin(rotY), y: Math.cos(rotY) };
+}
+
+/**
+ * Helper to compute a parking lot rectangle positioned strictly IN FRONT of a building's
+ * rotated main entrance using its local forward vector (NEVER hardcoded world +Z/-Z).
+ */
+export function computeFrontParkingRect(
+  b: BuildingRect,
+  depth: number,
+  gap = 2
+): { x: number; y: number; w: number; h: number; fwd: { x: number; y: number } } {
+  const fwd = getBuildingForwardVec(b);
+  const halfDepth = b.h * 0.5;
+  const bcy = b.y + halfDepth;
+  const lotCenterY = bcy + fwd.y * (halfDepth + gap + depth * 0.5);
+  return {
+    x: b.x,
+    y: lotCenterY - depth * 0.5,
+    w: b.w,
+    h: depth,
+    fwd,
+  };
+}
+
+/**
+ * Dedicated paved parking lots placed strictly IN FRONT of each building's rotated main entrance
+ * (between the front door and the connecting asphalt road), zero behind-building or road overlaps.
  */
 export const PARKING_LOTS: ParkingLot[] = [
+  // === 7 ASN AGENCIES & PEMDA ===
   {
     id: 'pk_pemda', buildingId: 'b_pemda', label: 'PARKIR PEMDA',
     x: 1316, y: 1070, w: 304, h: 52, stallAxis: 'x',
@@ -372,12 +429,56 @@ export const PARKING_LOTS: ParkingLot[] = [
     ],
   },
   {
-    id: 'pk_mall', buildingId: 'b_mall', label: 'PARKIR MALL',
-    x: 2008, y: 916, w: 74, h: 204, stallAxis: 'y',
+    id: 'pk_pn', buildingId: 'b_pengadilan', label: 'PARKIR PN',
+    x: 904, y: 1276, w: 238, h: 48, stallAxis: 'x',
     slots: [
-      { x: 2045, y: 954, angle: Math.PI },
-      { x: 2045, y: 1018, angle: Math.PI },
-      { x: 2045, y: 1082, angle: Math.PI },
+      { x: 952, y: 1300, angle: -Math.PI / 2 },
+      { x: 1022, y: 1300, angle: -Math.PI / 2 },
+      { x: 1092, y: 1300, angle: -Math.PI / 2 },
+    ],
+  },
+  {
+    id: 'pk_kemenag', buildingId: 'b_kemenag', label: 'PARKIR KEMENAG',
+    x: 1298, y: 1916, w: 160, h: 38, stallAxis: 'x',
+    slots: [
+      { x: 1340, y: 1935, angle: -Math.PI / 2 },
+      { x: 1416, y: 1935, angle: -Math.PI / 2 },
+    ],
+  },
+  {
+    id: 'pk_bpn', buildingId: 'b_bpn', label: 'PARKIR BPN',
+    x: 1474, y: 1916, w: 164, h: 38, stallAxis: 'x',
+    slots: [
+      { x: 1516, y: 1935, angle: -Math.PI / 2 },
+      { x: 1594, y: 1935, angle: -Math.PI / 2 },
+    ],
+  },
+  {
+    id: 'pk_kpu', buildingId: 'b_kpu', label: 'PARKIR KPU',
+    x: 962, y: 1918, w: 190, h: 40, stallAxis: 'x',
+    slots: [
+      { x: 1012, y: 1938, angle: -Math.PI / 2 },
+      { x: 1102, y: 1938, angle: -Math.PI / 2 },
+    ],
+  },
+  {
+    id: 'pk_guru', buildingId: 'b_sekolah', label: 'PARKIR SMAN 1',
+    x: 904, y: 2216, w: 252, h: 56, stallAxis: 'x',
+    slots: [
+      { x: 960, y: 2244, angle: -Math.PI / 2 },
+      { x: 1030, y: 2244, angle: -Math.PI / 2 },
+      { x: 1100, y: 2244, angle: -Math.PI / 2 },
+    ],
+  },
+
+  // === COMMERCIAL, MALL, SWALAYAN, SHOWROOM, MINIMARKET ===
+  {
+    id: 'pk_mall', buildingId: 'b_mall', label: 'PARKIR MALL',
+    x: 1794, y: 1074, w: 206, h: 52, stallAxis: 'x',
+    slots: [
+      { x: 1835, y: 1100, angle: Math.PI / 2 },
+      { x: 1897, y: 1100, angle: Math.PI / 2 },
+      { x: 1959, y: 1100, angle: Math.PI / 2 },
     ],
   },
   {
@@ -390,48 +491,11 @@ export const PARKING_LOTS: ParkingLot[] = [
     ],
   },
   {
-    id: 'pk_pn', buildingId: 'b_pengadilan', label: 'PARKIR PN',
-    x: 2008, y: 1284, w: 74, h: 178, stallAxis: 'y',
+    id: 'pk_surya', buildingId: 'b_surya', label: 'PARKIR SURYA',
+    x: 906, y: 1700, w: 184, h: 48, stallAxis: 'x',
     slots: [
-      { x: 2045, y: 1324, angle: Math.PI },
-      { x: 2045, y: 1380, angle: Math.PI },
-      { x: 2045, y: 1434, angle: Math.PI },
-    ],
-  },
-  {
-    id: 'pk_bpn', buildingId: 'b_bpn', label: 'PARKIR BPN',
-    x: 1314, y: 1844, w: 232, h: 56, stallAxis: 'x',
-    slots: [
-      { x: 1364, y: 1872, angle: -Math.PI / 2 },
-      { x: 1432, y: 1872, angle: -Math.PI / 2 },
-      { x: 1500, y: 1872, angle: -Math.PI / 2 },
-    ],
-  },
-  {
-    id: 'pk_kpu', buildingId: 'b_kpu', label: 'PARKIR KPU',
-    x: 1090, y: 1852, w: 66, h: 196, stallAxis: 'y',
-    slots: [
-      { x: 1123, y: 1894, angle: Math.PI },
-      { x: 1123, y: 1954, angle: Math.PI },
-      { x: 1123, y: 2012, angle: Math.PI },
-    ],
-  },
-  {
-    id: 'pk_kemenag', buildingId: 'b_kemenag', label: 'PARKIR KEMENAG',
-    x: 1794, y: 1844, w: 214, h: 56, stallAxis: 'x',
-    slots: [
-      { x: 1844, y: 1872, angle: -Math.PI / 2 },
-      { x: 1906, y: 1872, angle: -Math.PI / 2 },
-      { x: 1968, y: 1872, angle: -Math.PI / 2 },
-    ],
-  },
-  {
-    id: 'pk_guru', buildingId: 'b_sekolah', label: 'PARKIR SMAN 1',
-    x: 1306, y: 2216, w: 266, h: 56, stallAxis: 'x',
-    slots: [
-      { x: 1362, y: 2244, angle: -Math.PI / 2 },
-      { x: 1434, y: 2244, angle: -Math.PI / 2 },
-      { x: 1506, y: 2244, angle: -Math.PI / 2 },
+      { x: 954, y: 1724, angle: Math.PI / 2 },
+      { x: 1042, y: 1724, angle: Math.PI / 2 },
     ],
   },
   {
@@ -444,14 +508,6 @@ export const PARKING_LOTS: ParkingLot[] = [
     ],
   },
   {
-    id: 'pk_surya', buildingId: 'b_surya', label: 'PARKIR SURYA',
-    x: 1094, y: 1612, w: 62, h: 82, stallAxis: 'y',
-    slots: [
-      { x: 1125, y: 1636, angle: Math.PI },
-      { x: 1125, y: 1672, angle: Math.PI },
-    ],
-  },
-  {
     id: 'pk_pasar', buildingId: 'b_pasar', label: 'PARKIR PASAR',
     x: 468, y: 1412, w: 254, h: 54, stallAxis: 'x',
     slots: [
@@ -461,41 +517,14 @@ export const PARKING_LOTS: ParkingLot[] = [
     ],
   },
   {
-    id: 'pk_masjid', buildingId: 'b_masjid_agung', label: 'PARKIR MASJID',
-    x: 1106, y: 1286, w: 50, h: 168, stallAxis: 'y',
-    slots: [
-      { x: 1131, y: 1330, angle: Math.PI },
-      { x: 1131, y: 1404, angle: Math.PI },
-    ],
-  },
-  {
-    id: 'pk_stasiun', buildingId: 'b_stasiun_jatibarang', label: 'PARKIR STASIUN',
-    x: 1828, y: 2972, w: 86, h: 96, stallAxis: 'y',
-    slots: [
-      { x: 1871, y: 2998, angle: Math.PI },
-      { x: 1871, y: 3042, angle: Math.PI },
-    ],
-  },
-  {
-    id: 'pk_karangsong', buildingId: 'b_pos_karangsong', label: 'PARKIR PANTAI',
-    x: 3476, y: 1408, w: 148, h: 50, stallAxis: 'x',
-    slots: [
-      { x: 3520, y: 1433, angle: -Math.PI / 2 },
-      { x: 3580, y: 1433, angle: -Math.PI / 2 },
-    ],
-  },
-  {
-    id: 'pk_sport', buildingId: 'b_sport_center', label: 'PARKIR GOR',
-    x: 1646, y: 92, w: 94, h: 110, stallAxis: 'y',
-    slots: [
-      { x: 1693, y: 122, angle: Math.PI },
-      { x: 1693, y: 174, angle: Math.PI },
-    ],
-  },
-  {
     id: 'pk_alfa', buildingId: 'b_alfamart', label: 'PARKIR ALFAMART',
     x: 186, y: 1088, w: 124, h: 36, stallAxis: 'x',
     slots: [{ x: 248, y: 1106, angle: 0 }],
+  },
+  {
+    id: 'pk_alfa_jtb', buildingId: 'b_alfa_stasiun', label: 'PARKIR ALFA JTB',
+    x: 920, y: 2944, w: 146, h: 26, stallAxis: 'x',
+    slots: [{ x: 993, y: 2957, angle: Math.PI }],
   },
   {
     id: 'pk_indo', buildingId: 'b_indomaret', label: 'PARKIR INDOMARET',
@@ -504,8 +533,18 @@ export const PARKING_LOTS: ParkingLot[] = [
   },
   {
     id: 'pk_vantiara', buildingId: 'b_vantiara', label: 'PARKIR VANTIARA',
-    x: 186, y: 1928, w: 124, h: 42, stallAxis: 'x',
-    slots: [{ x: 248, y: 1949, angle: 0 }],
+    x: 186, y: 2004, w: 124, h: 42, stallAxis: 'x',
+    slots: [{ x: 248, y: 2025, angle: 0 }],
+  },
+
+  // === MOSQUES, CIVIC, BANK, STATION, COASTAL ===
+  {
+    id: 'pk_masjid', buildingId: 'b_masjid_agung', label: 'PARKIR MASJID',
+    x: 1796, y: 1464, w: 196, h: 24, stallAxis: 'x',
+    slots: [
+      { x: 1846, y: 1476, angle: 0 },
+      { x: 1942, y: 1476, angle: 0 },
+    ],
   },
   {
     id: 'pk_islamic', buildingId: 'b_islamic_centre', label: 'PARKIR ISLAMIC CTR',
@@ -520,27 +559,105 @@ export const PARKING_LOTS: ParkingLot[] = [
     id: 'pk_mpp', buildingId: 'b_mpp', label: 'PARKIR MPP',
     x: 904, y: 190, w: 244, h: 40, stallAxis: 'x',
     slots: [
-      { x: 956, y: 210, angle: -Math.PI / 2 },
-      { x: 1026, y: 210, angle: -Math.PI / 2 },
-      { x: 1096, y: 210, angle: -Math.PI / 2 },
+      { x: 956, y: 210, angle: Math.PI / 2 },
+      { x: 1026, y: 210, angle: Math.PI / 2 },
+      { x: 1096, y: 210, angle: Math.PI / 2 },
     ],
   },
   {
     id: 'pk_bri', buildingId: 'b_bank_bri', label: 'PARKIR BANK BRI',
-    x: 1106, y: 2356, w: 48, h: 106, stallAxis: 'y',
+    x: 1306, y: 2458, w: 196, h: 28, stallAxis: 'x',
     slots: [
-      { x: 1130, y: 2384, angle: Math.PI },
-      { x: 1130, y: 2436, angle: Math.PI },
+      { x: 1356, y: 2472, angle: 0 },
+      { x: 1452, y: 2472, angle: 0 },
+    ],
+  },
+  {
+    id: 'pk_sport', buildingId: 'b_sport_center', label: 'PARKIR GOR',
+    x: 1304, y: 204, w: 332, h: 26, stallAxis: 'x',
+    slots: [
+      { x: 1368, y: 217, angle: 0 },
+      { x: 1470, y: 217, angle: 0 },
+      { x: 1572, y: 217, angle: 0 },
+    ],
+  },
+  {
+    id: 'pk_stasiun', buildingId: 'b_stasiun_jatibarang', label: 'PARKIR STASIUN',
+    x: 1320, y: 2944, w: 500, h: 26, stallAxis: 'x',
+    slots: [
+      { x: 1410, y: 2957, angle: Math.PI },
+      { x: 1570, y: 2957, angle: Math.PI },
+      { x: 1730, y: 2957, angle: Math.PI },
+    ],
+  },
+  {
+    id: 'pk_karangsong', buildingId: 'b_pos_karangsong', label: 'PARKIR PANTAI',
+    x: 3476, y: 1408, w: 148, h: 50, stallAxis: 'x',
+    slots: [
+      { x: 3520, y: 1433, angle: Math.PI / 2 },
+      { x: 3580, y: 1433, angle: Math.PI / 2 },
     ],
   },
   {
     id: 'pk_pasar_ikan', buildingId: 'b_pasar_ikan', label: 'PARKIR PASAR IKAN',
     x: 3476, y: 1660, w: 236, h: 48, stallAxis: 'x',
     slots: [
-      { x: 3524, y: 1684, angle: -Math.PI / 2 },
-      { x: 3594, y: 1684, angle: -Math.PI / 2 },
-      { x: 3664, y: 1684, angle: -Math.PI / 2 },
+      { x: 3524, y: 1684, angle: Math.PI / 2 },
+      { x: 3594, y: 1684, angle: Math.PI / 2 },
+      { x: 3664, y: 1684, angle: Math.PI / 2 },
     ],
+  },
+
+  // === HOSPITALS & CLINICS ===
+  {
+    id: 'pk_rs_mm', buildingId: 'b_rs_mm', label: 'PARKIR RS MM',
+    x: 186, y: 394, w: 130, h: 24, stallAxis: 'x',
+    slots: [{ x: 251, y: 406, angle: 0 }],
+  },
+  {
+    id: 'pk_rsud', buildingId: 'b_rsud', label: 'PARKIR RSUD',
+    x: 2876, y: 416, w: 160, h: 20, stallAxis: 'x',
+    slots: [
+      { x: 2918, y: 426, angle: 0 },
+      { x: 2994, y: 426, angle: 0 },
+    ],
+  },
+  {
+    id: 'pk_klinik_ide', buildingId: 'b_klinik_ide', label: 'PARKIR KLINIK',
+    x: 186, y: 2218, w: 130, h: 40, stallAxis: 'x',
+    slots: [{ x: 251, y: 2238, angle: -Math.PI / 2 }],
+  },
+
+  // === GYMS & KARAOKE VENUES ===
+  {
+    id: 'pk_gym_natura', buildingId: 'b_gym_natura', label: 'PARKIR NATURA',
+    x: 468, y: 194, w: 130, h: 36, stallAxis: 'x',
+    slots: [{ x: 533, y: 212, angle: 0 }],
+  },
+  {
+    id: 'pk_gym_oxyclye', buildingId: 'b_gym_oxyclye', label: 'PARKIR OXYCLYE',
+    x: 468, y: 2594, w: 132, h: 40, stallAxis: 'x',
+    slots: [{ x: 534, y: 2614, angle: -Math.PI / 2 }],
+  },
+  {
+    id: 'pk_gym_fitplus', buildingId: 'b_gym_fitplus', label: 'PARKIR FITPLUS',
+    x: 632, y: 194, w: 126, h: 36, stallAxis: 'x',
+    slots: [{ x: 695, y: 212, angle: 0 }],
+  },
+  {
+    id: 'pk_kar_achils', buildingId: 'b_kar_achils', label: 'PARKIR ACHILS',
+    x: 1806, y: 194, w: 134, h: 36, stallAxis: 'x',
+    slots: [{ x: 1873, y: 212, angle: 0 }],
+  },
+  {
+    id: 'pk_kar_mm', buildingId: 'b_kar_mm', label: 'PARKIR MM',
+    x: 1968, y: 194, w: 134, h: 36, stallAxis: 'x',
+    slots: [{ x: 2035, y: 212, angle: 0 }],
+  },
+  {
+    id: 'pk_kar_ratu', buildingId: 'b_kar_ratu', label: 'PARKIR RATU',
+    x: 2876, y: 2066, w: 148, h: 24, stallAxis: 'x',
+    slots: [{ x: 2950, y: 2078, angle: 0 }],
   },
 ];
 
@@ -554,7 +671,7 @@ export const INTERACTIVE_PLACES: InteractivePlace[] = [
   { id: 'ip_alfamart', shopId: 'alfamart', name: 'Alfamart Sudirman', subtitle: 'Bean Spot kopi, roti, isotonik & e-money', x: 330, y: 1100, color: '#ef4444' },
   { id: 'ip_alfamart_jtb', shopId: 'alfamart', name: 'Alfamart Jatibarang', subtitle: 'Bekal cepat dekat Stasiun Jatibarang', x: 992, y: 2945, color: '#ef4444' },
   { id: 'ip_indomaret', shopId: 'indomaret', name: 'Indomaret Margadadi', subtitle: 'Point Coffee, sandwich & camilan lembur', x: 2092, y: 594, color: '#2563eb' },
-  { id: 'ip_vantiara', shopId: 'vantiara', name: 'Vantiara Mart', subtitle: 'Jus mangga, nasi bento & kebutuhan harian', x: 330, y: 1886, color: '#14b8a6' },
+  { id: 'ip_vantiara', shopId: 'vantiara', name: 'Vantiara Mart', subtitle: 'Jus mangga, nasi bento & kebutuhan harian', x: 330, y: 1962, color: '#14b8a6' },
 ];
 
 export const HIDING_SPOTS: HidingSpot[] = [
@@ -621,10 +738,10 @@ export const ROAD_SIGNS: RoadSignDef[] = [
   { id: 'rs_4', kind: 'warning', x: 2248, y: 1126, angle: 0 },
   { id: 'rs_5', kind: 'speed60', x: 1785, y: 2060, angle: 0 },
   { id: 'rs_6', kind: 'direction', x: 1640, y: 218, angle: Math.PI / 2, label: 'SPORT CENTER' },
-  { id: 'rs_7', kind: 'direction', x: 960, y: 1830, angle: 0, label: 'BUNDERAN MANGGA' },
+  { id: 'rs_7', kind: 'direction', x: 956, y: 1782, angle: 0, label: 'BUNDERAN MANGGA' },
   { id: 'rs_8', kind: 'stop', x: 320, y: 1135, angle: 0 },
   { id: 'rs_9', kind: 'speed40', x: 1784, y: 774, angle: Math.PI },
-  { id: 'rs_10', kind: 'warning', x: 454, y: 1828, angle: Math.PI / 2 },
+  { id: 'rs_10', kind: 'warning', x: 454, y: 1782, angle: Math.PI / 2 },
   { id: 'rs_11', kind: 'direction', x: 1848, y: 2206, angle: 0, label: 'ISLAMIC CENTRE' },
   { id: 'rs_12', kind: 'stop', x: 2092, y: 774, angle: Math.PI / 2 },
   { id: 'rs_13', kind: 'direction', x: 3120, y: 1128, angle: 0, label: 'PANTAI KARANGSONG' },
@@ -636,11 +753,11 @@ export const TREES: TreeSpot[] = [
   { x: 1612, y: 1308, r: 20, hasMangoes: true },
   { x: 1326, y: 1442, r: 20, hasMangoes: false },
   { x: 1612, y: 1442, r: 22, hasMangoes: true },
-  { x: 516, y: 1898, r: 26, hasMangoes: true },
-  { x: 584, y: 1924, r: 24, hasMangoes: true },
-  { x: 642, y: 1896, r: 25, hasMangoes: true },
-  { x: 536, y: 1996, r: 24, hasMangoes: true },
-  { x: 626, y: 2004, r: 26, hasMangoes: true },
+  { x: 516, y: 1954, r: 26, hasMangoes: true },
+  { x: 584, y: 1978, r: 24, hasMangoes: true },
+  { x: 642, y: 1954, r: 25, hasMangoes: true },
+  { x: 536, y: 2022, r: 24, hasMangoes: true },
+  { x: 626, y: 2024, r: 26, hasMangoes: true },
   { x: 2258, y: 948, r: 22, hasMangoes: true },
   { x: 2262, y: 1022, r: 19, hasMangoes: false },
   { x: 2258, y: 1090, r: 21, hasMangoes: true },
@@ -683,7 +800,7 @@ export const CITY_NPCS: NpcSpawn[] = [
   { id: 'npc_ped_4', role: 'pedagang', name: 'Teh Nia · Tahu Gejrot', x: 1865, y: 1114, angle: Math.PI / 2, color: '#dc2626', quote: 'Tahu gejrot pedes depan Mall Indramayu, Rp 10rb aja!', price: 10000 },
 
   // Pengamen
-  { id: 'npc_ngm_1', role: 'pengamen', name: 'Rendi · Pengamen Bunderan', x: 938, y: 1848, angle: Math.PI, color: '#0284c7', quote: 'Bantu receh buat lagu pantura ya Pak/Bu ASN (+Rebel 20)', price: 10000 },
+  { id: 'npc_ngm_1', role: 'pengamen', name: 'Rendi · Pengamen Bunderan', x: 954, y: 1916, angle: Math.PI, color: '#0284c7', quote: 'Bantu receh buat lagu pantura ya Pak/Bu ASN (+Rebel 20)', price: 10000 },
   { id: 'npc_ngm_2', role: 'pengamen', name: 'Jono · Gitaris Cimanuk', x: 2215, y: 1190, angle: -Math.PI / 2, color: '#7c3aed', quote: 'Nongkrong santai denger gitar pinggir Cimanuk? Kasih tips yuk!', price: 10000 },
   { id: 'npc_ngm_3', role: 'pengamen', name: 'Dina · Pengamen Alun-Alun', x: 1580, y: 1368, angle: Math.PI, color: '#db2777', quote: 'Musik sore Alun-Alun Puspa Wangi, berkah selalu!', price: 10000 },
 
@@ -715,26 +832,26 @@ export const INITIAL_VEHICLES: InitialVehicleSpawn[] = [
   { id: 'v_pemda_2', kind: 'motor_dinas', label: 'Honda Beat Pemda', x: 1500, y: 1096, angle: Math.PI / 2, color: '#0284c7', isOfficial: true, agency: 'pemda' },
   { id: 'v_kejari_1', kind: 'avanza', label: 'Toyota Avanza Kejari', x: 952, y: 1095, angle: Math.PI / 2, color: '#14532d', isOfficial: true, agency: 'kejaksaan' },
   { id: 'v_kejari_2', kind: 'motor_sport', label: 'Yamaha NMAX Kejari', x: 1092, y: 1095, angle: Math.PI / 2, color: '#334155', isOfficial: true, agency: 'kejaksaan' },
-  { id: 'v_pn_1', kind: 'byd', label: 'BYD Seal Dinas PN', x: 2045, y: 1324, angle: Math.PI, color: '#64748b', isOfficial: true, agency: 'pengadilan' },
-  { id: 'v_pn_2', kind: 'jazz', label: 'Honda Jazz RS', x: 2045, y: 1434, angle: Math.PI, color: '#dc2626', isOfficial: false },
-  { id: 'v_bpn_1', kind: 'avanza', label: 'Toyota Avanza BPN', x: 1364, y: 1872, angle: -Math.PI / 2, color: '#e2e8f0', isOfficial: true, agency: 'bpn' },
-  { id: 'v_bpn_2', kind: 'motor_dinas', label: 'Honda Beat Survei', x: 1500, y: 1872, angle: -Math.PI / 2, color: '#0369a1', isOfficial: true, agency: 'bpn' },
-  { id: 'v_kpu_1', kind: 'operasional', label: 'Mobil Logistik KPU', x: 1123, y: 1894, angle: Math.PI, color: '#dc2626', isOfficial: true, agency: 'kpu' },
-  { id: 'v_kpu_2', kind: 'motor_dinas', label: 'Honda Beat KPU', x: 1123, y: 2012, angle: Math.PI, color: '#b91c1c', isOfficial: true, agency: 'kpu' },
-  { id: 'v_kemenag_1', kind: 'avanza', label: 'Toyota Avanza Kemenag', x: 1844, y: 1872, angle: -Math.PI / 2, color: '#065f46', isOfficial: true, agency: 'kemenag' },
-  { id: 'v_kemenag_2', kind: 'motor_dinas', label: 'Honda Beat Kemenag', x: 1968, y: 1872, angle: -Math.PI / 2, color: '#059669', isOfficial: true, agency: 'kemenag' },
-  { id: 'v_guru_1', kind: 'motor_sport', label: 'Yamaha NMAX Guru', x: 1362, y: 2244, angle: -Math.PI / 2, color: '#334155', isOfficial: true, agency: 'guru' },
-  { id: 'v_guru_2', kind: 'agya', label: 'Toyota Agya GR', x: 1506, y: 2244, angle: -Math.PI / 2, color: '#eab308', isOfficial: false },
+  { id: 'v_pn_1', kind: 'byd', label: 'BYD Seal Dinas PN', x: 952, y: 1300, angle: -Math.PI / 2, color: '#64748b', isOfficial: true, agency: 'pengadilan' },
+  { id: 'v_pn_2', kind: 'jazz', label: 'Honda Jazz RS', x: 1092, y: 1300, angle: -Math.PI / 2, color: '#dc2626', isOfficial: false },
+  { id: 'v_bpn_1', kind: 'avanza', label: 'Toyota Avanza BPN', x: 1516, y: 1935, angle: -Math.PI / 2, color: '#e2e8f0', isOfficial: true, agency: 'bpn' },
+  { id: 'v_bpn_2', kind: 'motor_dinas', label: 'Honda Beat Survei', x: 1594, y: 1935, angle: -Math.PI / 2, color: '#0369a1', isOfficial: true, agency: 'bpn' },
+  { id: 'v_kpu_1', kind: 'operasional', label: 'Mobil Logistik KPU', x: 1012, y: 1938, angle: -Math.PI / 2, color: '#dc2626', isOfficial: true, agency: 'kpu' },
+  { id: 'v_kpu_2', kind: 'motor_dinas', label: 'Honda Beat KPU', x: 1102, y: 1938, angle: -Math.PI / 2, color: '#b91c1c', isOfficial: true, agency: 'kpu' },
+  { id: 'v_kemenag_1', kind: 'avanza', label: 'Toyota Avanza Kemenag', x: 1340, y: 1935, angle: -Math.PI / 2, color: '#065f46', isOfficial: true, agency: 'kemenag' },
+  { id: 'v_kemenag_2', kind: 'motor_dinas', label: 'Honda Beat Kemenag', x: 1416, y: 1935, angle: -Math.PI / 2, color: '#059669', isOfficial: true, agency: 'kemenag' },
+  { id: 'v_guru_1', kind: 'motor_sport', label: 'Yamaha NMAX Guru', x: 960, y: 2244, angle: -Math.PI / 2, color: '#334155', isOfficial: true, agency: 'guru' },
+  { id: 'v_guru_2', kind: 'agya', label: 'Toyota Agya GR', x: 1100, y: 2244, angle: -Math.PI / 2, color: '#eab308', isOfficial: false },
   { id: 'v_city_1', kind: 'angkot', label: 'Angkot Dermayu 01', x: 600, y: 1096, angle: Math.PI / 2, color: '#f59e0b', isOfficial: false },
-  { id: 'v_city_2', kind: 'pickup', label: 'Pickup Mangga Gedong', x: 1871, y: 2998, angle: Math.PI, color: '#0284c7', isOfficial: false },
-  { id: 'v_city_3', kind: 'byd', label: 'BYD Seal Mall', x: 2045, y: 1018, angle: Math.PI, color: '#64748b', isOfficial: false },
+  { id: 'v_city_2', kind: 'pickup', label: 'Pickup Mangga Gedong', x: 1570, y: 2957, angle: Math.PI, color: '#0284c7', isOfficial: false },
+  { id: 'v_city_3', kind: 'byd', label: 'BYD Seal Mall', x: 1897, y: 1100, angle: Math.PI / 2, color: '#64748b', isOfficial: false },
   { id: 'v_city_4', kind: 'angkot', label: 'Angkot Dermayu 02', x: 2024, y: 2244, angle: -Math.PI / 2, color: '#eab308', isOfficial: false },
   { id: 'v_showroom_disp', kind: 'jazz', label: 'Showroom Display Jazz', x: 595, y: 2245, angle: -Math.PI / 2, color: '#ef4444', isOfficial: false },
 ];
 
 export const LANDMARK_LABELS: MapLandmarkLabel[] = [
-  { name: 'Bunderan Mangga', x: 822, y: 1850, sub: 'Simpang Lima' },
-  { name: 'Alun-Alun', x: 1470, y: 1372, sub: 'Puspa Wangi' },
+  { name: 'Bunderan Mangga', x: 822, y: 1850, sub: 'Hub Soekarno-Hatta' },
+  { name: 'Alun-Alun', x: 1470, y: 1372, sub: 'Bambu Runcing' },
   { name: 'Taman Cimanuk', x: 2292, y: 1018 },
   { name: 'Islamic Centre', x: 2060, y: 2335 },
   { name: 'Sungai Cimanuk', x: 2490, y: 1590 },
@@ -745,10 +862,10 @@ export const LANDMARK_LABELS: MapLandmarkLabel[] = [
   { name: 'Showroom', x: 602, y: 2300 },
   { name: 'Sport Center', x: 1468, y: 180, sub: 'GOR Indramayu' },
   { name: 'Mall Pelayanan Publik', x: 1026, y: 150, sub: 'Layanan 1 Pintu' },
-  { name: 'Bank BRI', x: 1002, y: 2410, sub: 'Tabungan & ATM' },
+  { name: 'Bank BRI', x: 1404, y: 2402, sub: 'Tabungan & ATM' },
   { name: 'Alfamart', x: 256, y: 1098 },
   { name: 'Indomaret', x: 2013, y: 592 },
-  { name: 'Vantiara', x: 256, y: 1885 },
+  { name: 'Vantiara', x: 256, y: 1962 },
   { name: 'Pantai Karangsong', x: 3640, y: 1190, sub: 'Dermaga & Mangrove' },
   { name: 'Pasar Ikan Karangsong', x: 3594, y: 1575, sub: 'Jual Ikan Segar' },
   { name: 'Stasiun Jatibarang', x: 1600, y: 2920, sub: 'Jalur Pantura' },
@@ -850,29 +967,30 @@ export function getDistrictName(x: number, y: number): string {
   if (x > 2560) return 'Bantaran Timur · Cimanuk';
   if (y > 2790) return 'Stasiun Kereta Api Jatibarang';
   if (y > 2460) return 'Jl. Raya Jatibarang';
-  if (Math.hypot(x - BUNDERAN_MANGGA.x, y - BUNDERAN_MANGGA.y) < 210) return 'Bunderan Mangga · Simpang Lima';
+  if (Math.hypot(x - BUNDERAN_MANGGA.x, y - BUNDERAN_MANGGA.y) < 210) return 'Bundaran Mangga · Jl. Soekarno-Hatta';
   if (Math.hypot(x - 1945, y - 1010) < 210) return 'Mall Indramayu · Pusat Kota';
-  if (Math.hypot(x - 600, y - 1000) < 200) return 'Swalayan Yogya · Jl. Sudirman';
+  if (Math.hypot(x - 600, y - 1000) < 200) return 'Swalayan Yogya · Jl. Jend. Sudirman';
   if (Math.hypot(x - 1038, y - 1650) < 160) return 'Toserba Surya · Jl. Ahmad Yani';
   if (Math.hypot(x - 2290, y - 1350) < 140) return 'Cafe Kopi Cimanuk';
   if (Math.hypot(x - 605, y - 2290) < 200) return 'Showroom Otomotif Indramayu';
-  if (x > 1790 && y > 2060) return 'Islamic Centre · Jl. Soekarno Hatta';
-  if (x < 1260 && y > 1860) return 'Pekandangan · Jl. Soekarno Hatta';
-  if (x >= 1260 && x <= 1790 && y > 2060) return 'Kawasan Pendidikan · SMAN 1';
-  if (x >= 1320 && x <= 1740 && y >= 1700 && y <= 2060) return 'Karanganyar · Jl. Golf';
-  if (x > 1740 && y >= 1700 && y <= 2060) return 'Karanganyar · Jl. Olahraga';
-  if (x > 1740 && y >= 1250 && y < 1700) return 'Jl. Gatot Subroto';
-  if (x >= 1250 && x <= 1700 && y >= 870 && y < 1510) return 'Pusat Kota · Alun-Alun & Pendopo';
-  if (x < 1250 && y >= 870 && y < 1260) return 'Jl. Jenderal Sudirman';
+  if (x > 1790 && y > 2060) return 'Islamic Centre · Jl. Soekarno-Hatta';
+  if (x < 1260 && y > 2190) return 'SMAN 1 (No. 2) · Jl. Soekarno-Hatta';
+  if (x < 1260 && y > 1860) return 'KPU (No. 1) · Jl. Soekarno-Hatta';
+  if (x >= 1260 && x <= 1790 && y > 2060) return 'Bank BRI · Jl. Soekarno-Hatta Selatan';
+  if (x >= 1280 && x <= 1740 && y >= 1780 && y <= 2060) return 'Jl. Olahraga · Kemenag & ATR/BPN';
+  if (x > 1740 && y >= 1780 && y <= 2060) return 'Taman Karanganyar · Jl. Olahraga';
+  if (x > 1740 && y >= 1250 && y < 1700) return 'Masjid Agung · Jl. Gatot Subroto';
+  if (x >= 1250 && x <= 1700 && y >= 870 && y < 1510) return 'Jl. Mayjen Sutoyo · Bupati & Alun-Alun';
+  if (x < 1250 && y >= 870 && y < 1510) return 'Jl. Jend. Sudirman · Kejari & PN';
   if (x > 1750 && y >= 520 && y < 860) return 'Perumahan Margadadi';
   if (x < 800 && y >= 520 && y < 860) return 'Kartini Residence';
   if (Math.hypot(x - 1026, y - 160) < 180) return 'Mall Pelayanan Publik · Layanan 1 Pintu';
-  if (Math.hypot(x - 1002, y - 2410) < 150) return 'Bank BRI · Cabang Indramayu';
+  if (Math.hypot(x - 1404, y - 2402) < 150) return 'Bank BRI · Cabang Indramayu';
   if (Math.hypot(x - 3594, y - 1575) < 160) return 'Pasar Ikan Karangsong · Pesisir';
   if (Math.hypot(x - 1468, y - 180) < 220) return 'Sport Center Indramayu (GOR)';
-  if (Math.hypot(x - 256, y - 1098) < 120) return 'Alfamart · Jl. Sudirman';
+  if (Math.hypot(x - 256, y - 1098) < 120) return 'Alfamart · Jl. Jend. Sudirman';
   if (Math.hypot(x - 2013, y - 592) < 130) return 'Indomaret · Margadadi';
-  if (Math.hypot(x - 256, y - 1885) < 120) return 'Vantiara Mart · Pantura';
+  if (Math.hypot(x - 256, y - 1962) < 120) return 'Vantiara Mart · Pantura';
   if (y < 520) return 'Cluster Panjaitan · Kota Lama';
   return 'Kota Indramayu';
 }
@@ -955,15 +1073,15 @@ export interface WorkplaceEntranceDef {
 }
 
 export const WORKPLACE_ENTRANCES: WorkplaceEntranceDef[] = [
-  { buildingId: 'b_pemda', workplaceId: 'pemda', name: 'Kantor Pemda Indramayu / Pendopo', shortLabel: 'PEMDA', x: 1470, y: 1125, kind: 'agency' },
-  { buildingId: 'b_kejaksaan', workplaceId: 'kejaksaan', name: 'Kejaksaan Negeri Indramayu', shortLabel: 'KEJARI', x: 1010, y: 1128, kind: 'agency' },
-  { buildingId: 'b_pengadilan', workplaceId: 'pengadilan', name: 'Pengadilan Negeri Indramayu', shortLabel: 'PN', x: 1930, y: 1470, kind: 'agency' },
-  { buildingId: 'b_bpn', workplaceId: 'bpn', name: 'Kantor ATR/BPN Indramayu', shortLabel: 'ATR/BPN', x: 1515, y: 1845, kind: 'agency' },
-  { buildingId: 'b_kpu', workplaceId: 'kpu', name: 'KPU Kabupaten Indramayu', shortLabel: 'KPU', x: 1060, y: 2050, kind: 'agency' },
-  { buildingId: 'b_kemenag', workplaceId: 'kemenag', name: 'Kementerian Agama Indramayu', shortLabel: 'KEMENAG', x: 1920, y: 1845, kind: 'agency' },
-  { buildingId: 'b_sekolah', workplaceId: 'guru', name: 'SMAN 1 Indramayu (Ruang Guru)', shortLabel: 'SMAN 1', x: 1510, y: 2195, kind: 'agency' },
+  { buildingId: 'b_pemda', workplaceId: 'pemda', name: 'Kantor Bupati Indramayu (No. 1E)', shortLabel: 'KANTOR BUPATI', x: 1470, y: 1125, kind: 'agency' },
+  { buildingId: 'b_kejaksaan', workplaceId: 'kejaksaan', name: 'Kejaksaan Negeri Indramayu (No. 234)', shortLabel: 'KEJARI', x: 1010, y: 1128, kind: 'agency' },
+  { buildingId: 'b_pengadilan', workplaceId: 'pengadilan', name: 'Pengadilan Negeri Indramayu (No. 183)', shortLabel: 'PN', x: 1023, y: 1276, kind: 'agency' },
+  { buildingId: 'b_bpn', workplaceId: 'bpn', name: 'Kantor ATR/BPN Indramayu', shortLabel: 'ATR/BPN', x: 1556, y: 1912, kind: 'agency' },
+  { buildingId: 'b_kpu', workplaceId: 'kpu', name: 'KPU Kabupaten Indramayu (No. 1)', shortLabel: 'KPU', x: 1057, y: 1912, kind: 'agency' },
+  { buildingId: 'b_kemenag', workplaceId: 'kemenag', name: 'Kantor Kemenag Indramayu (No. 3)', shortLabel: 'KEMENAG', x: 1378, y: 1912, kind: 'agency' },
+  { buildingId: 'b_sekolah', workplaceId: 'guru', name: 'SMA Negeri 1 Indramayu (No. 2)', shortLabel: 'SMAN 1', x: 1030, y: 2208, kind: 'agency' },
   { buildingId: 'b_mpp', workplaceId: 'mpp', name: 'Mall Pelayanan Publik', shortLabel: 'MPP', x: 1026, y: 236, kind: 'mpp' },
-  { buildingId: 'b_bank_bri', workplaceId: 'bank', name: 'Bank BRI Cabang Indramayu', shortLabel: 'BANK BRI', x: 1126, y: 2409, kind: 'bank' },
+  { buildingId: 'b_bank_bri', workplaceId: 'bank', name: 'Bank BRI Cabang Indramayu', shortLabel: 'BANK BRI', x: 1535, y: 2402, kind: 'bank' },
 ];
 
 export interface DrivewayApron {
@@ -1019,10 +1137,16 @@ export function computeBuildingDriveways(): DrivewayApron[] {
     connectRectToNearestRoad(p.x, p.y, p.w, p.h, 90, 32);
   }
   for (const b of BUILDINGS) {
+    if (b.id === 'b_hidden_spa') continue; // Intentionally hidden back-alley spot
     const hasLot = PARKING_LOTS.some((p) => p.buildingId === b.id);
     if (!hasLot) {
-      connectRectToNearestRoad(b.x, b.y, b.w, b.h, 95, 24);
+      const apronW =
+        b.kind === 'hospital' || b.kind === 'gym' || b.kind === 'karaoke' ? 32 : 24;
+      connectRectToNearestRoad(b.x, b.y, b.w, b.h, 95, apronW);
     }
+  }
+  for (const prop of PROPERTY_LISTINGS) {
+    connectRectToNearestRoad(prop.x, prop.y, prop.w, prop.h, 95, 28);
   }
   return aprons;
 }
@@ -1075,10 +1199,10 @@ export const MINIMARKET_ENTRANCES: MinimarketEntranceDef[] = [
   { buildingId: 'b_alfamart', shopId: 'alfamart', name: 'Alfamart Sudirman', x: 330, y: 1094 },
   { buildingId: 'b_alfa_stasiun', shopId: 'alfamart', name: 'Alfamart Stasiun Jatibarang', x: 992, y: 2945 },
   { buildingId: 'b_indomaret', shopId: 'indomaret', name: 'Indomaret Margadadi', x: 2092, y: 594 },
-  { buildingId: 'b_vantiara', shopId: 'vantiara', name: 'Vantiara Mart Indramayu', x: 330, y: 1886 },
+  { buildingId: 'b_vantiara', shopId: 'vantiara', name: 'Vantiara Mart Indramayu', x: 330, y: 1962 },
 ];
 
 export const MASJID_ENTRANCES: LandmarkEntranceSpot[] = [
-  { id: 'masjid_agung', buildingId: 'b_masjid_agung', name: 'Masjid Agung Indramayu', shortLabel: 'Masjid Agung', x: 1126, y: 1370 },
+  { id: 'masjid_agung', buildingId: 'b_masjid_agung', name: 'Masjid Agung Indramayu', shortLabel: 'Masjid Agung', x: 1998, y: 1373 },
   { id: 'islamic_centre', buildingId: 'b_islamic_centre', name: 'Islamic Centre Indramayu', shortLabel: 'Islamic Centre', x: 1945, y: 2208 },
 ];

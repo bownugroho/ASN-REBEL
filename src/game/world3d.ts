@@ -29,6 +29,7 @@ import { createCrowdSimulation, type CrowdSimulationSystem } from './crowdSystem
 import type { CharacterAnimator } from './characterAnimator';
 import {
   createMallInterior,
+  MALL_ESCALATOR_UP_POS,
   MALL_HALF_D,
   MALL_HALF_W,
   MALL_INTERIOR_ORIGIN,
@@ -37,6 +38,16 @@ import {
   type MallInteriorSystem,
   type MallVendorDef,
 } from './mallInterior';
+import {
+  createMallFloor2Interior,
+  MALL_F2_HALF_D,
+  MALL_F2_HALF_W,
+  MALL_F2_ORIGIN,
+  MALL_F2_SPAWN_POS,
+  MALL_F2_WALL_H,
+  type MallF2ZoneDef,
+  type MallFloor2InteriorSystem,
+} from './mallFloor2Interior';
 import {
   createMppInterior,
   MPP_COUNTERS,
@@ -77,6 +88,16 @@ import {
   type MasjidInteriorSystem,
 } from './masjidInterior';
 import {
+  createKaraokeInterior,
+  KARAOKE_HALF_D,
+  KARAOKE_HALF_W,
+  KARAOKE_INTERIOR_ORIGIN,
+  KARAOKE_SPAWN_POS,
+  KARAOKE_WALL_H,
+  type KaraokeInteriorSystem,
+  type KaraokeRoomBookingState,
+} from './karaokeInterior';
+import {
   ACTIVITY_SPOTS,
   BEACH_ZONE,
   BRIDGES,
@@ -97,6 +118,7 @@ import {
   PARKING_LOTS,
   PARKS,
   WORKPLACE_ENTRANCES,
+  getBuildingFrontRotation,
   PIER_RECT,
   RAILWAY_Y,
   RIOT_NPCS,
@@ -127,10 +149,13 @@ import {
   AGENCY_MAP,
   type CharacterProfile,
   type CrimeMissionDef,
+  ENERGY_DRAIN_RATES,
   ESELON_IV_MIN_LEVEL,
+  EXHAUSTED_ENERGY_THRESHOLD,
   getRankByXp,
   HOUSING_OPTIONS,
   isMotorcycleKind,
+  LOW_ENERGY_THRESHOLD,
   type MissionDef,
   type NetPlayer,
   type NetVehicle,
@@ -189,6 +214,9 @@ export interface InteractionHint {
     | 'activity'
     | 'npc'
     | 'mall_exit'
+    | 'mall_escalator_up'
+    | 'mall_f2_down'
+    | 'mall_f2_zone'
     | 'mall_vendor'
     | 'mpp_enter'
     | 'mpp_exit'
@@ -212,6 +240,10 @@ export interface InteractionHint {
     | 'hospital'
     | 'gym'
     | 'karaoke'
+    | 'karaoke_enter'
+    | 'karaoke_exit'
+    | 'karaoke_reception'
+    | 'karaoke_sing'
     | 'hidden_spa';
   label: string;
   vehicleId?: string;
@@ -300,10 +332,30 @@ interface NpcCar {
   y: number;
   angle: number;
   speed: number;
+  baseSpeed: number;
   axis: 'h' | 'v';
   dir: 1 | -1;
   minPos: number;
   maxPos: number;
+  mode?: 'straight' | 'roundabout';
+  laneR?: number;
+  theta?: number;
+  rbState?: 'approach' | 'enter' | 'ring' | 'exit' | 'depart';
+  rbEntryArm?: number; // 0=E, 1=S, 2=W, 3=N
+  rbExitArm?: number;
+  rbDist?: number;
+  rbT?: number;
+  rbRemaining?: number;
+  rbMaxD?: number;
+  rbCurve?: {
+    p0x: number;
+    p0y: number;
+    p1x: number;
+    p1y: number;
+    p2x: number;
+    p2y: number;
+    len: number;
+  };
 }
 
 export interface EngineCallbacks {
@@ -338,6 +390,8 @@ export interface EngineCallbacks {
   onNpcInteract: (npc: NpcSpawn) => void;
   onOpenMallVendor?: (vendor: MallVendorDef) => void;
   onMallTransition?: (entering: boolean) => void;
+  onMallFloorTransition?: (toFloor: 1 | 2) => void;
+  onOpenMallF2Zone?: (zone: MallF2ZoneDef) => void;
   onOpenMppCounter?: (counter: MppCounterDef) => void;
   onMppTransition?: (entering: boolean) => void;
   onOfficeTransition?: (entering: boolean, workplaceId?: WorkplaceInteriorId) => void;
@@ -356,7 +410,10 @@ export interface EngineCallbacks {
   onOpenProperty?: (propertyId: string) => void;
   onOpenHospital?: (hospitalId: string) => void;
   onOpenKaraoke?: (karaokeId: string) => void;
+  onKaraokeTransition?: (entering: boolean, karaokeId?: string, name?: string) => void;
+  onKaraokeSing?: (roomId: string) => void;
   onOpenHiddenVenue?: () => void;
+  onEnergyChange?: (energy: number) => void;
 }
 
 export class Indramayu3DEngine {
@@ -399,6 +456,10 @@ export class Indramayu3DEngine {
   private currentVehicleId: string | null = null;
   private playerRig: CharacterRig;
   private playerAppearanceKey = '';
+  private liveEnergy = 100;
+  private lastEmittedEnergy = -1;
+  private lastSyncedProfileEnergy = -1;
+  private isExhausted = false;
 
   // Explorable Mall Interior (hidden cleanly beneath map at MALL_INTERIOR_ORIGIN)
   private mallInterior: MallInteriorSystem | null = null;
@@ -407,6 +468,14 @@ export class Indramayu3DEngine {
   private mallZ = MALL_SPAWN_POS.z;
   private mallAngle = MALL_SPAWN_POS.angle;
   private savedOutdoorPos = { x: 1945, y: 1118, angle: 0 };
+
+  // Explorable Mall Indramayu 2nd Floor (Cinema XXI, Gramedia, Matahari, Foodcourt)
+  private mallFloor2Interior: MallFloor2InteriorSystem | null = null;
+  private insideMallF2 = false;
+  private mallF2X = MALL_F2_SPAWN_POS.x;
+  private mallF2Z = MALL_F2_SPAWN_POS.z;
+  private mallF2Angle = MALL_F2_SPAWN_POS.angle;
+  private mallF2LabelPool: HTMLDivElement[] = [];
 
   // Explorable Mall Pelayanan Publik Interior (hidden at MPP_INTERIOR_ORIGIN)
   private mppInterior: MppInteriorSystem | null = null;
@@ -444,6 +513,17 @@ export class Indramayu3DEngine {
   private masjidAngle = MASJID_SPAWN_POS.angle;
   private savedMasjidOutdoorPos = { x: 1126, y: 1370, angle: 0 };
   private prayerAnimTimer = 0;
+
+  // Enterable Karaoke Interior (Achils, MM Karaoke, Ratu Karaoke)
+  private karaokeInterior: KaraokeInteriorSystem | null = null;
+  private insideKaraoke = false;
+  private activeKaraokeId = 'b_kar_achils';
+  private activeKaraokeName = 'Achils Karaoke';
+  private karaokeX = KARAOKE_SPAWN_POS.x;
+  private karaokeZ = KARAOKE_SPAWN_POS.z;
+  private karaokeAngle = KARAOKE_SPAWN_POS.angle;
+  private savedKaraokeOutdoorPos = { x: 1873, y: 214, angle: 0 };
+  private karaokeSingTimer = 0;
 
   // Real Estate Plots (Tanah Kavling & Rumah Jadi) with dynamic DIJUAL/owner signboards
   private propertySignMats = new Map<string, THREE.MeshBasicMaterial>();
@@ -646,6 +726,10 @@ export class Indramayu3DEngine {
     this.container = container;
     this.profile = profile;
     this.callbacks = callbacks;
+    this.liveEnergy = Math.max(0, Math.min(100, Number(profile.energy ?? 100)));
+    this.lastEmittedEnergy = Math.round(this.liveEnergy);
+    this.lastSyncedProfileEnergy = profile.energy;
+    this.isExhausted = this.liveEnergy <= EXHAUSTED_ENERGY_THRESHOLD;
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: false,
@@ -694,6 +778,18 @@ export class Indramayu3DEngine {
         'word-break:break-word;transform:translate3d(-9999px,-9999px,0);will-change:transform,opacity;';
       overlay.appendChild(el);
       this.bubblePool.push(el);
+    }
+    // Fixed-size HTML/CSS projected label badges for Mall 2nd Floor zones (never blow up near camera)
+    for (let i = 0; i < 6; i++) {
+      const lbl = document.createElement('div');
+      lbl.style.cssText =
+        'position:absolute;left:0;top:0;display:none;padding:2px 8px;border-radius:9999px;' +
+        'background:rgba(15,23,42,0.88);color:#f8fafc;border:1px solid rgba(255,255,255,0.28);' +
+        'font-size:11px;font-weight:700;line-height:1.2;white-space:nowrap;' +
+        'box-shadow:0 2px 8px rgba(0,0,0,0.4);transform:translate3d(-9999px,-9999px,0);' +
+        'will-change:transform;';
+      overlay.appendChild(lbl);
+      this.mallF2LabelPool.push(lbl);
     }
 
     this.scene = new THREE.Scene();
@@ -772,10 +868,12 @@ export class Indramayu3DEngine {
 
     // Explorable lightweight Indonesian Mall, MPP, Office, Minimarket & Masjid interiors hidden beneath the map
     this.mallInterior = createMallInterior(this.scene, this.isSoftwareGl);
+    this.mallFloor2Interior = createMallFloor2Interior(this.scene, this.isSoftwareGl);
     this.mppInterior = createMppInterior(this.scene, this.isSoftwareGl);
     this.officeInterior = createOfficeInterior(this.scene, this.isSoftwareGl);
     this.minimarketInterior = createMinimarketInterior(this.scene, this.isSoftwareGl);
     this.masjidInterior = createMasjidInterior(this.scene, this.isSoftwareGl);
+    this.karaokeInterior = createKaraokeInterior(this.scene, this.isSoftwareGl);
     this.buildPropertyPlots();
 
     // Post-processing composer (GPU only): Selective Bloom + ACES OutputPass (fallback to direct render if unsupported)
@@ -1503,7 +1601,78 @@ export class Indramayu3DEngine {
       pm.receiveShadow = !this.isSoftwareGl;
       this.scene.add(pm);
 
-      if (p.hasFountain) {
+      if (p.label === 'Alun-Alun Indramayu') {
+        const acx = wx(p.x + p.w / 2);
+        const acz = wz(p.y + p.h / 2);
+        const monGroup = new THREE.Group();
+        monGroup.position.set(acx, 0.05, acz);
+
+        // Paved octagonal civic plaza apron
+        const plaza = new THREE.Mesh(
+          new THREE.CylinderGeometry(5.6, 5.9, 0.14, 8),
+          new THREE.MeshStandardMaterial({ map: this.pavingTex, color: '#e2ded5', roughness: 0.88, metalness: 0.04 })
+        );
+        plaza.position.y = 0.07;
+        plaza.receiveShadow = !this.isSoftwareGl;
+        monGroup.add(plaza);
+
+        // Stepped concrete pedestal base
+        const stepMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.82, metalness: 0.05 });
+        const darkTrimMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.65, metalness: 0.15 });
+        const step1 = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.42, 4.4), stepMat);
+        step1.position.y = 0.34;
+        step1.castShadow = !this.isSoftwareGl;
+        step1.receiveShadow = !this.isSoftwareGl;
+        const step2 = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.48, 3.0), darkTrimMat);
+        step2.position.y = 0.78;
+        step2.castShadow = !this.isSoftwareGl;
+        step2.receiveShadow = !this.isSoftwareGl;
+        const step3 = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.38, 0.72, 6), stepMat);
+        step3.position.y = 1.36;
+        step3.castShadow = !this.isSoftwareGl;
+        monGroup.add(step1, step2, step3);
+
+        // 3 tapered sharpened Bambu Runcing spear columns with red-white patriotic bands
+        const spearMat = new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.48, metalness: 0.22 });
+        const bandRedMat = new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.52, metalness: 0.15 });
+        const tipMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.38, metalness: 0.55 });
+        const spears: Array<{ ox: number; oz: number; h: number; r: number; rx: number; rz: number }> = [
+          { ox: 0, oz: 0, h: 6.2, r: 0.26, rx: 0, rz: 0 },
+          { ox: -0.68, oz: 0.32, h: 4.8, r: 0.22, rx: 0.08, rz: 0.14 },
+          { ox: 0.68, oz: -0.24, h: 5.2, r: 0.22, rx: -0.07, rz: -0.13 },
+        ];
+        for (const sp of spears) {
+          const sUnit = new THREE.Group();
+          sUnit.position.set(sp.ox, 1.55, sp.oz);
+          sUnit.rotation.set(sp.rx, 0, sp.rz);
+          const shaft = new THREE.Mesh(new THREE.CylinderGeometry(sp.r * 0.78, sp.r, sp.h, 10), spearMat);
+          shaft.position.y = sp.h * 0.5;
+          shaft.castShadow = !this.isSoftwareGl;
+          const band = new THREE.Mesh(new THREE.CylinderGeometry(sp.r * 0.85, sp.r * 0.87, 0.55, 10), bandRedMat);
+          band.position.y = sp.h * 0.68;
+          const tip = new THREE.Mesh(new THREE.ConeGeometry(sp.r * 0.78, 1.35, 10), tipMat);
+          tip.position.y = sp.h + 0.64;
+          tip.castShadow = !this.isSoftwareGl;
+          sUnit.add(shaft, band, tip);
+          monGroup.add(sUnit);
+        }
+
+        // 4 corner plaza bollards
+        const bollardGeo = new THREE.CylinderGeometry(0.14, 0.18, 0.75, 8);
+        for (const [bx, bz] of [[-2.6, -2.6], [2.6, -2.6], [-2.6, 2.6], [2.6, 2.6]]) {
+          const bollard = new THREE.Mesh(bollardGeo, darkTrimMat);
+          bollard.position.set(bx, 0.5, bz);
+          monGroup.add(bollard);
+        }
+
+        // Crisp floating landmark label above Bambu Runcing
+        const alunLabel = this.createLabelSprite('ALUN-ALUN & BAMBU RUNCING', '#ef4444');
+        alunLabel.position.set(0, 9.6, 0);
+        alunLabel.scale.set(6.8, 1.4, 1);
+        monGroup.add(alunLabel);
+
+        this.scene.add(monGroup);
+      } else if (p.hasFountain) {
         const apron = new THREE.Mesh(
           new THREE.CylinderGeometry(5.2, 5.4, 0.14, 24),
           new THREE.MeshStandardMaterial({ map: this.pavingTex, roughness: 0.86, metalness: 0.05 })
@@ -2007,7 +2176,17 @@ export class Indramayu3DEngine {
     });
     const lineMatrices: THREE.Matrix4[] = [];
     const stopMatrices: THREE.Matrix4[] = [];
+    const pPoleMatrices: THREE.Matrix4[] = [];
+    const pSignMatrices: THREE.Matrix4[] = [];
+    const _qTemp = new THREE.Quaternion();
+    const _yAxis = new THREE.Vector3(0, 1, 0);
+
     for (const pk of PARKING_LOTS) {
+      const bld = BUILDINGS.find((x) => x.id === pk.buildingId);
+      const faceRotY = bld ? getBuildingFrontRotation(bld) : 0;
+      const fwdX = Math.sin(faceRotY);
+      const fwdZ = Math.cos(faceRotY);
+
       const pw = pk.w * SCALE;
       const pd = pk.h * SCALE;
       const pcx = wx(pk.x + pk.w / 2);
@@ -2033,32 +2212,58 @@ export class Indramayu3DEngine {
       pushLine(pcx - pw / 2 + 0.08, pcz, 0.12, pd);
       pushLine(pcx + pw / 2 - 0.08, pcz, 0.12, pd);
 
-      // Painted stall dividers & yellow concrete bumper stops for every slot
+      // Painted stall dividers & properly oriented yellow concrete tire stops (skip stops for narrow parallel strips)
+      const isParallelStrip = pk.h < 34;
       if (pk.stallAxis === 'x' && pk.slots.length > 0) {
         const stallW = pw / pk.slots.length;
         for (let i = 1; i < pk.slots.length; i++) {
           pushLine(pcx - pw / 2 + i * stallW, pcz, 0.11, pd - 0.24);
         }
-        for (const sl of pk.slots) {
-          _mDummy.position.set(wx(sl.x), 0.14, wz(sl.y) + (sl.angle > 0 ? -1.4 : 1.4));
-          _mDummy.rotation.set(0, 0, 0);
-          _mDummy.scale.set(1.5, 0.12, 0.16);
-          _mDummy.updateMatrix();
-          stopMatrices.push(_mDummy.matrix.clone());
+        if (!isParallelStrip) {
+          for (const sl of pk.slots) {
+            const backX = -Math.cos(sl.angle);
+            const backZ = -Math.sin(sl.angle);
+            _mDummy.position.set(wx(sl.x) + backX * 1.25, 0.14, wz(sl.y) + backZ * 1.25);
+            _qTemp.setFromAxisAngle(_yAxis, -sl.angle + Math.PI / 2);
+            _mDummy.quaternion.copy(_qTemp);
+            _mDummy.scale.set(1.45, 0.12, 0.16);
+            _mDummy.updateMatrix();
+            stopMatrices.push(_mDummy.matrix.clone());
+          }
         }
       } else if (pk.stallAxis === 'y' && pk.slots.length > 0) {
         const stallD = pd / pk.slots.length;
         for (let i = 1; i < pk.slots.length; i++) {
           pushLine(pcx, pcz - pd / 2 + i * stallD, pw - 0.24, 0.11);
         }
-        for (const sl of pk.slots) {
-          _mDummy.position.set(wx(sl.x) - 1.4, 0.14, wz(sl.y));
-          _mDummy.rotation.set(0, 0, 0);
-          _mDummy.scale.set(0.16, 0.12, 1.5);
-          _mDummy.updateMatrix();
-          stopMatrices.push(_mDummy.matrix.clone());
+        if (!isParallelStrip) {
+          for (const sl of pk.slots) {
+            const backX = -Math.cos(sl.angle);
+            const backZ = -Math.sin(sl.angle);
+            _mDummy.position.set(wx(sl.x) + backX * 1.25, 0.14, wz(sl.y) + backZ * 1.25);
+            _qTemp.setFromAxisAngle(_yAxis, -sl.angle + Math.PI / 2);
+            _mDummy.quaternion.copy(_qTemp);
+            _mDummy.scale.set(1.45, 0.12, 0.16);
+            _mDummy.updateMatrix();
+            stopMatrices.push(_mDummy.matrix.clone());
+          }
         }
       }
+
+      // Small blue "P" parking sign placed neatly at the front outer corner (never blocking entrance walkway!)
+      const signX = pcx + pw * 0.5 - 0.48;
+      const signZ = pcz + fwdZ * (pd * 0.5 - 0.35) + fwdX * 0;
+      _mDummy.position.set(signX, 1.05, signZ);
+      _mDummy.rotation.set(0, faceRotY, 0);
+      _mDummy.scale.set(1, 1, 1);
+      _mDummy.updateMatrix();
+      pPoleMatrices.push(_mDummy.matrix.clone());
+
+      _mDummy.position.set(signX, 2.02, signZ);
+      _mDummy.rotation.set(0, faceRotY, 0);
+      _mDummy.scale.set(1, 1, 1);
+      _mDummy.updateMatrix();
+      pSignMatrices.push(_mDummy.matrix.clone());
     }
     if (lineMatrices.length > 0) {
       const lInst = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), stallLineMat, lineMatrices.length);
@@ -2073,6 +2278,37 @@ export class Indramayu3DEngine {
       sInst.instanceMatrix.needsUpdate = true;
       sInst.computeBoundingSphere();
       this.scene.add(sInst);
+    }
+    if (pPoleMatrices.length > 0) {
+      const pPoleMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.45, metalness: 0.65 });
+      const pPoleInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.045, 0.055, 2.1, 8), pPoleMat, pPoleMatrices.length);
+      pPoleMatrices.forEach((m, idx) => pPoleInst.setMatrixAt(idx, m));
+      pPoleInst.instanceMatrix.needsUpdate = true;
+      pPoleInst.computeBoundingSphere();
+      this.scene.add(pPoleInst);
+
+      const pCv = document.createElement('canvas');
+      pCv.width = 128;
+      pCv.height = 128;
+      const pc = pCv.getContext('2d')!;
+      pc.fillStyle = '#1d4ed8';
+      pc.fillRect(0, 0, 128, 128);
+      pc.strokeStyle = '#f8fafc';
+      pc.lineWidth = 10;
+      pc.strokeRect(8, 8, 112, 112);
+      pc.fillStyle = '#ffffff';
+      pc.font = 'bold 84px "Plus Jakarta Sans", sans-serif';
+      pc.textAlign = 'center';
+      pc.textBaseline = 'middle';
+      pc.fillText('P', 64, 68);
+      const pTex = this.trackTex(new THREE.CanvasTexture(pCv));
+      pTex.colorSpace = THREE.SRGBColorSpace;
+      const pSignMat = new THREE.MeshStandardMaterial({ map: pTex, roughness: 0.42, metalness: 0.12 });
+      const pSignInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.62, 0.62, 0.07), pSignMat, pSignMatrices.length);
+      pSignMatrices.forEach((m, idx) => pSignInst.setMatrixAt(idx, m));
+      pSignInst.instanceMatrix.needsUpdate = true;
+      pSignInst.computeBoundingSphere();
+      this.scene.add(pSignInst);
     }
 
     // Paved driveway / walkway aprons linking every parking lot & building straight to its nearest road
@@ -2417,7 +2653,10 @@ export class Indramayu3DEngine {
           const t = (p + 0.3) / (poleCount - 0.4);
           const cx = isH ? r.x + r.w * Math.min(0.95, t) : r.x + (side > 0 ? r.w + 14 : -14);
           const cy = isH ? r.y + (side > 0 ? r.h + 14 : -14) : r.y + r.h * Math.min(0.95, t);
-          if (isOnBridge(cx, cy, 24) || isOnRoad(cx, cy, 3) || isInsideBuilding(cx, cy, 8)) {
+          const inParking = PARKING_LOTS.some(
+            (pk) => cx >= pk.x - 10 && cx <= pk.x + pk.w + 10 && cy >= pk.y - 10 && cy <= pk.y + pk.h + 10
+          );
+          if (isOnBridge(cx, cy, 24) || isOnRoad(cx, cy, 3) || isInsideBuilding(cx, cy, 24) || inParking) {
             continue;
           }
           const px = wx(cx);
@@ -2966,11 +3205,59 @@ export class Indramayu3DEngine {
   private buildBunderanMangga(): void {
     const cx = wx(BUNDERAN_MANGGA.x);
     const cz = wz(BUNDERAN_MANGGA.y);
+    const innerR = BUNDERAN_MANGGA.innerR * SCALE;
+    const outerR = BUNDERAN_MANGGA.outerR * SCALE;
+    const midR = (innerR + outerR) * 0.5;
+
+    // 1) Crisp circular asphalt ring texture with dashed mid-lane divider & shoulder lines
+    const size = 512;
+    const cv = document.createElement('canvas');
+    cv.width = size;
+    cv.height = size;
+    const ctx = cv.getContext('2d')!;
+    const half = size * 0.5;
+    const pxPerUnit = half / BUNDERAN_MANGGA.outerR;
+
+    ctx.fillStyle = '#3f4b59';
+    ctx.fillRect(0, 0, size, size);
+
+    // Subtle aggregate asphalt speckle
+    for (let i = 0; i < 2400; i++) {
+      const rx = (i * 197.3) % size;
+      const ry = (i * 313.7) % size;
+      const v = i % 2 === 0 ? 78 : 54;
+      ctx.fillStyle = `rgba(${v},${v + 6},${v + 12},0.35)`;
+      ctx.fillRect(rx, ry, 2, 2);
+    }
+
+    // Subtle inner & outer shoulder rings
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.42)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(half, half, (BUNDERAN_MANGGA.innerR + 3.5) * pxPerUnit, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(half, half, (BUNDERAN_MANGGA.outerR - 3.5) * pxPerUnit, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Dashed curved white lane divider separating inner & outer counterclockwise lanes
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.9)';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([18, 16]);
+    ctx.beginPath();
+    ctx.arc(half, half, ((BUNDERAN_MANGGA.innerR + BUNDERAN_MANGGA.outerR) * 0.5) * pxPerUnit, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const ringTex = this.trackTex(new THREE.CanvasTexture(cv));
+    ringTex.colorSpace = THREE.SRGBColorSpace;
+    ringTex.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
 
     const asphaltRing = new THREE.Mesh(
-      new THREE.RingGeometry(BUNDERAN_MANGGA.innerR * SCALE, BUNDERAN_MANGGA.outerR * SCALE, 40),
+      new THREE.RingGeometry(innerR, outerR, 64),
       new THREE.MeshStandardMaterial({
-        color: '#4c5c6b',
+        map: ringTex,
         roughness: 0.88,
         metalness: 0.02,
         polygonOffset: true,
@@ -2979,61 +3266,348 @@ export class Indramayu3DEngine {
       })
     );
     asphaltRing.rotation.x = -Math.PI / 2;
-    asphaltRing.position.set(cx, 0.104, cz);
+    asphaltRing.position.set(cx, 0.106, cz);
     asphaltRing.receiveShadow = !this.isSoftwareGl;
     this.scene.add(asphaltRing);
 
-    // Black-and-white striped roundabout curb ring
-    const curbRingTex = this.createCurbTexture(16, 1);
+    // 2) Raised outer concrete sidewalk curb arcs (all 4 diagonal quadrants, leaving E/S/W/N arms wide open)
+    const curbMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.84, metalness: 0.04 });
+    const curbArcRanges: Array<[number, number]> = [
+      [0.48, 1.09],   // South-East arc
+      [2.05, 2.66],   // South-West arc
+      [-2.66, -2.05], // North-West arc
+      [-1.09, -0.48], // North-East arc
+    ];
+    const segLen = 0.72;
+    const curbSegGeo = new THREE.BoxGeometry(0.42, 0.24, segLen);
+    for (const [startA, endA] of curbArcRanges) {
+      const steps = Math.max(4, Math.ceil(((endA - startA) * outerR) / (segLen * 0.92)));
+      for (let i = 0; i <= steps; i++) {
+        const th = startA + ((endA - startA) * i) / steps;
+        const curb = new THREE.Mesh(curbSegGeo, curbMat);
+        curb.position.set(cx + Math.cos(th) * (outerR + 0.2), 0.12, cz + Math.sin(th) * (outerR + 0.2));
+        curb.rotation.y = -th;
+        curb.receiveShadow = !this.isSoftwareGl;
+        this.scene.add(curb);
+      }
+    }
+
+    // 3) Symmetric zebra crosswalks at all 4 connecting exits (E, S, W, N) centered on BUNDERAN_MANGGA (822, 1850)
+    const zebraGeo = new THREE.BoxGeometry(0.55, 0.025, 1.6);
+    const zebraMat = new THREE.MeshStandardMaterial({
+      color: '#f1f5f9',
+      roughness: 0.72,
+      metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
+    const addZebraRow = (wxPos: number, wyPos: number, horizontal: boolean, count = 6) => {
+      const spacing = 1.05;
+      const offset0 = -((count - 1) * spacing) / 2;
+      for (let i = 0; i < count; i++) {
+        const bar = new THREE.Mesh(zebraGeo, zebraMat);
+        if (horizontal) {
+          bar.position.set(wx(wxPos) + offset0 + i * spacing, 0.118, wz(wyPos));
+        } else {
+          bar.position.set(wx(wxPos), 0.118, wz(wyPos) + offset0 + i * spacing);
+          bar.rotation.y = Math.PI / 2;
+        }
+        this.scene.add(bar);
+      }
+    };
+    addZebraRow(BUNDERAN_MANGGA.x, BUNDERAN_MANGGA.y + BUNDERAN_MANGGA.outerR + 10, true, 6); // South Jl. RA Kartini (1980)
+    addZebraRow(BUNDERAN_MANGGA.x, BUNDERAN_MANGGA.y - BUNDERAN_MANGGA.outerR - 10, true, 6); // North Jl. RA Kartini (1720)
+    addZebraRow(BUNDERAN_MANGGA.x + BUNDERAN_MANGGA.outerR + 10, BUNDERAN_MANGGA.y, false, 6); // East Jl. Soekarno-Hatta (952)
+    addZebraRow(BUNDERAN_MANGGA.x - BUNDERAN_MANGGA.outerR - 10, BUNDERAN_MANGGA.y, false, 6); // West Jl. Soekarno-Hatta (692)
+
+    // 4) Inner black-and-white striped island curb ring (matching real Tugu Mangga)
+    const curbRingTex = this.createCurbTexture(28, 1);
     const curbRing = new THREE.Mesh(
-      new THREE.CylinderGeometry(BUNDERAN_MANGGA.innerR * SCALE + 0.35, BUNDERAN_MANGGA.innerR * SCALE + 0.38, 0.42, 32),
-      new THREE.MeshStandardMaterial({ map: curbRingTex, roughness: 0.86, metalness: 0.05 })
+      new THREE.CylinderGeometry(innerR + 0.36, innerR + 0.42, 0.44, 48),
+      new THREE.MeshStandardMaterial({ map: curbRingTex, roughness: 0.85, metalness: 0.05 })
     );
-    curbRing.position.set(cx, 0.21, cz);
+    curbRing.position.set(cx, 0.22, cz);
     curbRing.receiveShadow = !this.isSoftwareGl;
     this.scene.add(curbRing);
 
+    // 5) Central landscaped island: low trimmed green hedge ring + subtle flower accents + shallow circular water pool
     const island = new THREE.Mesh(
-      new THREE.CylinderGeometry(BUNDERAN_MANGGA.innerR * SCALE, BUNDERAN_MANGGA.innerR * SCALE + 0.1, 0.52, 28),
-      new THREE.MeshStandardMaterial({ map: this.grassTex, color: '#82ab6d', roughness: 0.9, metalness: 0.05 })
+      new THREE.CylinderGeometry(innerR, innerR + 0.06, 0.48, 44),
+      new THREE.MeshStandardMaterial({ map: this.grassTex, color: '#5c8f4a', roughness: 0.9, metalness: 0.03 })
     );
-    island.position.set(cx, 0.26, cz);
+    island.position.set(cx, 0.24, cz);
     island.receiveShadow = !this.isSoftwareGl;
     this.scene.add(island);
 
-    const pedestal = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.4, 2.0, 2.4, 14),
-      new THREE.MeshStandardMaterial({ color: '#e6dfd3', roughness: 0.84, metalness: 0.05 })
+    // Low perimeter hedge ring with warm orange/red accent shrubs
+    const hedgeRing = new THREE.Mesh(
+      new THREE.TorusGeometry(innerR * 0.86, 0.26, 8, 40),
+      new THREE.MeshStandardMaterial({ color: '#3f7a38', roughness: 0.9, metalness: 0.02 })
     );
-    pedestal.position.set(cx, 1.5, cz);
-    pedestal.castShadow = !this.isSoftwareGl;
-    pedestal.receiveShadow = !this.isSoftwareGl;
-    this.scene.add(pedestal);
+    hedgeRing.rotation.x = Math.PI / 2;
+    hedgeRing.position.set(cx, 0.62, cz);
+    hedgeRing.scale.set(1, 1, 0.85);
+    hedgeRing.castShadow = !this.isSoftwareGl;
+    this.scene.add(hedgeRing);
 
-    // Golden Indramayu Mango sculpture (warm satin monument finish)
-    const mango = new THREE.Mesh(
-      new THREE.SphereGeometry(1.65, 18, 16),
-      new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.42, metalness: 0.28 })
-    );
-    mango.scale.set(0.88, 1.25, 0.85);
-    mango.rotation.z = -0.22;
-    mango.position.set(cx, 4.3, cz);
-    mango.castShadow = !this.isSoftwareGl;
-    this.scene.add(mango);
+    const flowerGeo = new THREE.DodecahedronGeometry(0.22, 0);
+    const flowerMats = [
+      new THREE.MeshStandardMaterial({ color: '#d97706', roughness: 0.85 }),
+      new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.85 }),
+      new THREE.MeshStandardMaterial({ color: '#65a30d', roughness: 0.85 }),
+    ];
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const fr = innerR * 0.84;
+      const fl = new THREE.Mesh(flowerGeo, flowerMats[i % flowerMats.length]);
+      fl.position.set(cx + Math.cos(a) * fr, 0.72, cz + Math.sin(a) * fr);
+      fl.scale.set(1.3, 0.65, 1.3);
+      this.scene.add(fl);
+    }
 
-    const leaf = new THREE.Mesh(
-      new THREE.ConeGeometry(0.6, 1.6, 8),
-      new THREE.MeshStandardMaterial({ color: '#2b6f38', roughness: 0.84, metalness: 0.05 })
+    // Crisp white inner fountain rim + shallow turquoise water basin
+    const basinRim = new THREE.Mesh(
+      new THREE.TorusGeometry(innerR * 0.7, 0.18, 8, 36),
+      new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.68, metalness: 0.08 })
     );
-    leaf.position.set(cx + 0.7, 5.9, cz);
-    leaf.rotation.z = -0.7;
-    leaf.castShadow = !this.isSoftwareGl;
-    this.scene.add(leaf);
+    basinRim.rotation.x = Math.PI / 2;
+    basinRim.position.set(cx, 0.56, cz);
+    this.scene.add(basinRim);
+
+    const waterPool = new THREE.Mesh(
+      new THREE.CircleGeometry(innerR * 0.69, 36),
+      new THREE.MeshStandardMaterial({ color: '#3896bd', roughness: 0.18, metalness: 0.35 })
+    );
+    waterPool.rotation.x = -Math.PI / 2;
+    waterPool.position.set(cx, 0.52, cz);
+    this.scene.add(waterPool);
+
+    // 6) Real-world Tugu Mangga Indramayu Monument
+    const mon = new THREE.Group();
+    mon.position.set(cx, 0.5, cz);
+
+    const whiteMonMat = new THREE.MeshStandardMaterial({ color: '#f4f6f8', roughness: 0.48, metalness: 0.08 });
+    const trimSilverMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.38, metalness: 0.32 });
+    const darkFrameMat = new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.42, metalness: 0.45 });
+
+    // Stepped octagonal base plinth
+    const basePlinth = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 2.05, 0.85, 8), whiteMonMat);
+    basePlinth.position.y = 0.42;
+    basePlinth.castShadow = !this.isSoftwareGl;
+    basePlinth.receiveShadow = !this.isSoftwareGl;
+    mon.add(basePlinth);
+
+    const baseCollar = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.72, 0.32, 8), trimSilverMat);
+    baseCollar.position.y = 0.96;
+    mon.add(baseCollar);
+
+    // Subtle front blue/white sponsor-style heritage plaque on base
+    const plaqueCv = document.createElement('canvas');
+    plaqueCv.width = 256;
+    plaqueCv.height = 96;
+    const pCtx = plaqueCv.getContext('2d')!;
+    pCtx.fillStyle = '#f8fafc';
+    pCtx.fillRect(0, 0, 256, 96);
+    pCtx.fillStyle = '#0369a1';
+    pCtx.fillRect(0, 0, 256, 12);
+    pCtx.fillRect(0, 84, 256, 12);
+    pCtx.fillStyle = '#0c4a6e';
+    pCtx.font = 'bold 28px "Plus Jakarta Sans", sans-serif';
+    pCtx.textAlign = 'center';
+    pCtx.textBaseline = 'middle';
+    pCtx.fillText('INDRAMAYU', 128, 38);
+    pCtx.fillStyle = '#d97706';
+    pCtx.font = 'bold 22px "Plus Jakarta Sans", sans-serif';
+    pCtx.fillText('GEDONG GINCU', 128, 66);
+    const plaqueTex = this.trackTex(new THREE.CanvasTexture(plaqueCv));
+    plaqueTex.colorSpace = THREE.SRGBColorSpace;
+    const plaqueMat = new THREE.MeshStandardMaterial({ map: plaqueTex, roughness: 0.45, metalness: 0.1 });
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      const pq = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 0.54), plaqueMat);
+      pq.position.set(Math.sin(a) * 1.78, 0.48, Math.cos(a) * 1.78);
+      pq.rotation.y = a;
+      mon.add(pq);
+    }
+
+    // 4 sweeping white curved lotus-boat petals flaring outward around the base
+    const petalShape = new THREE.Shape();
+    petalShape.moveTo(0, 0);
+    petalShape.quadraticCurveTo(1.85, 0.15, 2.85, 1.45);
+    petalShape.lineTo(2.42, 1.68);
+    petalShape.quadraticCurveTo(1.35, 1.05, 0, 1.15);
+    petalShape.closePath();
+    const petalGeo = new THREE.ExtrudeGeometry(petalShape, {
+      depth: 0.36,
+      bevelEnabled: true,
+      bevelThickness: 0.05,
+      bevelSize: 0.04,
+      bevelSegments: 2,
+    });
+    petalGeo.translate(0, 0, -0.18);
+    for (let i = 0; i < 4; i++) {
+      const pg = new THREE.Group();
+      pg.rotation.y = (i * Math.PI) / 2 + Math.PI / 4;
+      const petal = new THREE.Mesh(petalGeo, whiteMonMat);
+      petal.position.set(0.32, 0.65, 0);
+      petal.castShadow = !this.isSoftwareGl;
+      petal.receiveShadow = !this.isSoftwareGl;
+      pg.add(petal);
+      mon.add(pg);
+    }
+
+    // Perforated white geometric lattice canvas texture for the 4 towering vertical curved fins
+    const latCv = document.createElement('canvas');
+    latCv.width = 256;
+    latCv.height = 512;
+    const lCtx = latCv.getContext('2d')!;
+    lCtx.fillStyle = '#f1f5f9';
+    lCtx.fillRect(0, 0, 256, 512);
+    // Border frame
+    lCtx.strokeStyle = '#94a3b8';
+    lCtx.lineWidth = 14;
+    lCtx.strokeRect(7, 7, 242, 498);
+    // Cutout diamond / geometric lattice pattern (dark recessed gray for clean solid rendering without alpha flicker)
+    lCtx.fillStyle = '#b6c2cf';
+    const stepX = 32;
+    const stepY = 32;
+    for (let y = 24; y < 488; y += stepY) {
+      for (let x = 24; x < 232; x += stepX) {
+        const off = ((y / stepY) % 2) * (stepX * 0.5);
+        lCtx.beginPath();
+        lCtx.moveTo(x + off, y - 9);
+        lCtx.lineTo(x + off + 9, y);
+        lCtx.lineTo(x + off, y + 9);
+        lCtx.lineTo(x + off - 9, y);
+        lCtx.closePath();
+        lCtx.fill();
+      }
+    }
+    const latticeTex = this.trackTex(new THREE.CanvasTexture(latCv));
+    latticeTex.colorSpace = THREE.SRGBColorSpace;
+    latticeTex.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
+    const finMat = new THREE.MeshStandardMaterial({
+      map: latticeTex,
+      roughness: 0.45,
+      metalness: 0.18,
+    });
+
+    // 4 tall angled white lattice fins flaring upward & outward symmetrically
+    const finShape = new THREE.Shape();
+    finShape.moveTo(0, 0);
+    finShape.lineTo(1.25, 0);
+    finShape.lineTo(2.45, 5.25);
+    finShape.lineTo(0.82, 6.25);
+    finShape.lineTo(0, 5.15);
+    finShape.closePath();
+    const finGeo = new THREE.ExtrudeGeometry(finShape, {
+      depth: 0.18,
+      bevelEnabled: true,
+      bevelThickness: 0.03,
+      bevelSize: 0.03,
+      bevelSegments: 1,
+    });
+    finGeo.translate(0, 0, -0.09);
+
+    for (let i = 0; i < 4; i++) {
+      const fg = new THREE.Group();
+      fg.rotation.y = (i * Math.PI) / 2 + Math.PI / 4;
+      const fin = new THREE.Mesh(finGeo, finMat);
+      fin.position.set(0.32, 1.35, 0);
+      fin.rotation.z = -0.14;
+      fin.castShadow = !this.isSoftwareGl;
+      fg.add(fin);
+
+      // Outer metallic edge rib along each fin for sharp silhouette
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(0.14, 5.8, 0.24), trimSilverMat);
+      rib.position.set(2.15, 4.1, 0);
+      rib.rotation.z = -0.22;
+      fg.add(rib);
+
+      mon.add(fg);
+    }
+
+    // Slender central white support pillar rising to the globe cage
+    const centerPole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 7.6, 12), whiteMonMat);
+    centerPole.position.y = 4.6;
+    centerPole.castShadow = !this.isSoftwareGl;
+    mon.add(centerPole);
+
+    // Spherical steel wireframe globe cage crowning the monument
+    const globeY = 7.75;
+    const globeR = 1.92;
+    const globeGroup = new THREE.Group();
+    globeGroup.position.y = globeY;
+    const ringGeo = new THREE.TorusGeometry(globeR, 0.055, 8, 32);
+    for (let i = 0; i < 4; i++) {
+      const mer = new THREE.Mesh(ringGeo, darkFrameMat);
+      mer.rotation.y = (i * Math.PI) / 4;
+      globeGroup.add(mer);
+    }
+    for (const latOff of [-0.72, 0, 0.72]) {
+      const lr = Math.sqrt(Math.max(0.2, globeR * globeR - latOff * latOff));
+      const latRing = new THREE.Mesh(new THREE.TorusGeometry(lr, 0.048, 8, 28), darkFrameMat);
+      latRing.rotation.x = Math.PI / 2;
+      latRing.position.y = latOff;
+      globeGroup.add(latRing);
+    }
+
+    // Gedong Gincu mango gradient texture (warm orange-red shoulder blending to green-yellow base)
+    const mgCv = document.createElement('canvas');
+    mgCv.width = 128;
+    mgCv.height = 128;
+    const mgCtx = mgCv.getContext('2d')!;
+    const grad = mgCtx.createLinearGradient(0, 0, 0, 128);
+    grad.addColorStop(0.0, '#ea580c');
+    grad.addColorStop(0.32, '#f97316');
+    grad.addColorStop(0.62, '#eab308');
+    grad.addColorStop(1.0, '#228b3b');
+    mgCtx.fillStyle = grad;
+    mgCtx.fillRect(0, 0, 128, 128);
+    const mangoTex = this.trackTex(new THREE.CanvasTexture(mgCv));
+    mangoTex.colorSpace = THREE.SRGBColorSpace;
+    const mangoMat = new THREE.MeshStandardMaterial({ map: mangoTex, roughness: 0.36, metalness: 0.12 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: '#14532d', roughness: 0.72, metalness: 0.05 });
+
+    // Cluster of 5 ripe Gedong Gincu mangoes hanging inside the wireframe globe with drooping dark-green leaves
+    const mangoSpots: Array<{ x: number; y: number; z: number; s: number; rz: number }> = [
+      { x: 0, y: 0.15, z: 0.92, s: 1.0, rz: 0.12 },
+      { x: 0.92, y: 0.05, z: 0.12, s: 0.92, rz: -0.14 },
+      { x: -0.92, y: 0.08, z: 0.12, s: 0.94, rz: 0.18 },
+      { x: 0.18, y: -0.05, z: -0.88, s: 0.9, rz: -0.1 },
+      { x: -0.35, y: -0.62, z: 0.38, s: 0.78, rz: 0.22 },
+    ];
+    const mSphereGeo = new THREE.SphereGeometry(0.56, 16, 14);
+    const mLeafGeo = new THREE.ConeGeometry(0.18, 0.78, 6);
+    for (const ms of mangoSpots) {
+      const mg = new THREE.Group();
+      mg.position.set(ms.x, ms.y, ms.z);
+      mg.rotation.z = ms.rz;
+      const body = new THREE.Mesh(mSphereGeo, mangoMat);
+      body.scale.set(0.86 * ms.s, 1.18 * ms.s, 0.82 * ms.s);
+      body.castShadow = !this.isSoftwareGl;
+      mg.add(body);
+      const lf1 = new THREE.Mesh(mLeafGeo, leafMat);
+      lf1.position.set(0.24 * ms.s, 0.62 * ms.s, 0.08 * ms.s);
+      lf1.rotation.set(0.22, 0.15, -1.05);
+      const lf2 = new THREE.Mesh(mLeafGeo, leafMat);
+      lf2.position.set(-0.22 * ms.s, 0.58 * ms.s, -0.08 * ms.s);
+      lf2.rotation.set(-0.18, -0.25, 0.98);
+      mg.add(lf1, lf2);
+      globeGroup.add(mg);
+    }
+
+    mon.add(globeGroup);
+    this.scene.add(mon);
 
     const label = this.createLabelSprite('BUNDERAN MANGGA', '#f59e0b');
-    label.position.set(cx, 8.2, cz);
-    label.scale.set(8.5, 1.85, 1);
+    label.position.set(cx, 12.2, cz);
+    label.scale.set(8.6, 1.75, 1);
     this.scene.add(label);
+
+    // Reference midR avoids unused var lint warnings
+    void midR;
   }
 
   private buildBuilding3D(b: BuildingRect): void {
@@ -3054,6 +3628,7 @@ export class Indramayu3DEngine {
       createCurbTexture: (repeatX, repeatY) => this.createCurbTexture(repeatX, repeatY),
     });
     group.position.set(wx(b.x + b.w / 2), 0, wz(b.y + b.h / 2));
+    group.rotation.y = getBuildingFrontRotation(b);
     this.scene.add(group);
   }
 
@@ -3200,7 +3775,8 @@ export class Indramayu3DEngine {
       { x: 640, y: 1175, angle: 0, speed: 92, color: '#eab308', axis: 'h', dir: 1, min: 260, max: 2240, kind: 'agya' },
       { x: 1700, y: 1232, angle: Math.PI, speed: 82, color: '#cbd5e1', axis: 'h', dir: -1, min: 260, max: 2240, kind: 'avanza' },
       { x: 1320, y: 2106, angle: 0, speed: 102, color: '#dc2626', axis: 'h', dir: 1, min: 320, max: 2200, kind: 'jazz' },
-      { x: 795, y: 600, angle: Math.PI / 2, speed: 78, color: '#0f172a', axis: 'v', dir: 1, min: 320, max: 1700, kind: 'fortuner' },
+      // Keep Jl. RA Kartini straight car on East LHD southbound lane north of Jl. Gatot Subroto
+      { x: 844, y: 600, angle: Math.PI / 2, speed: 78, color: '#0f172a', axis: 'v', dir: 1, min: 320, max: 1420, kind: 'fortuner' },
     ];
     for (const s of specs) {
       const m = this.createVehicleMesh(s.kind, s.color, false);
@@ -3213,10 +3789,94 @@ export class Indramayu3DEngine {
         y: s.y,
         angle: s.angle,
         speed: s.speed,
+        baseSpeed: s.speed,
         axis: s.axis,
         dir: s.dir,
         minPos: s.min,
         maxPos: s.max,
+        mode: 'straight',
+      });
+    }
+
+    // 5-stage Bundaran Mangga Entry/Exit Traffic AI (approach -> enter curve -> CCW ring -> exit curve -> depart -> recycle)
+    // Arms: 0=East (Jl. Soekarno-Hatta), 1=South (Jl. RA Kartini), 2=West (Jl. Soekarno-Hatta), 3=North (Jl. RA Kartini)
+    const armMaxDist = [430, 420, 420, 460];
+    const laneOffset = 22;
+    const entryOuterD = BUNDERAN_MANGGA.outerR + 40;
+    const armPt = (arm: number, dist: number, leftOff: number) => {
+      const a = arm * Math.PI * 0.5;
+      const ux = Math.cos(a);
+      const uy = Math.sin(a);
+      const lx = Math.sin(a);
+      const ly = -Math.cos(a);
+      return {
+        x: BUNDERAN_MANGGA.x + ux * dist + lx * leftOff,
+        y: BUNDERAN_MANGGA.y + uy * dist + ly * leftOff,
+      };
+    };
+
+    const roundaboutSpecs: Array<{
+      entryArm: number;
+      exitArm: number;
+      laneR: number;
+      startState: 'approach' | 'ring';
+      startDist?: number;
+      startTheta?: number;
+      speed: number;
+      color: string;
+      kind: VehicleKind;
+    }> = [
+      // Balanced, relaxed traffic: 3 well-spaced vehicles across different arms & lanes (never crowded)
+      { entryArm: 0, exitArm: 2, laneR: 80, startState: 'approach', startDist: 400, speed: 52, color: '#eab308', kind: 'agya' },
+      { entryArm: 2, exitArm: 3, laneR: 94, startState: 'approach', startDist: 360, speed: 48, color: '#f59e0b', kind: 'angkot' },
+      { entryArm: 1, exitArm: 0, laneR: 86, startState: 'ring', startTheta: 1.15, speed: 50, color: '#cbd5e1', kind: 'avanza' },
+    ];
+    for (const rs of roundaboutSpecs) {
+      const m = this.createVehicleMesh(rs.kind, rs.color, false);
+      let sx = BUNDERAN_MANGGA.x;
+      let sy = BUNDERAN_MANGGA.y;
+      let ang = 0;
+      let startRemaining = 0;
+      if (rs.startState === 'approach') {
+        const d0 = rs.startDist ?? armMaxDist[rs.entryArm];
+        const pt = armPt(rs.entryArm, d0, -laneOffset);
+        sx = pt.x;
+        sy = pt.y;
+        ang = rs.entryArm * Math.PI * 0.5 + Math.PI; // heading inward toward roundabout
+      } else {
+        const th = rs.startTheta ?? 0;
+        sx = BUNDERAN_MANGGA.x + Math.cos(th) * rs.laneR;
+        sy = BUNDERAN_MANGGA.y + Math.sin(th) * rs.laneR;
+        ang = th - Math.PI * 0.5;
+        const exitTh = rs.exitArm * Math.PI * 0.5 - 0.24;
+        let rem = th - exitTh;
+        while (rem <= 0.45) rem += Math.PI * 2;
+        startRemaining = rem;
+      }
+      m.group.position.set(wx(sx), 0, wz(sy));
+      m.group.rotation.y = -ang;
+      this.scene.add(m.group);
+      this.trafficCars.push({
+        mesh: m.group,
+        x: sx,
+        y: sy,
+        angle: ang,
+        speed: rs.speed,
+        baseSpeed: rs.speed,
+        axis: 'h',
+        dir: 1,
+        minPos: 0,
+        maxPos: 0,
+        mode: 'roundabout',
+        laneR: rs.laneR,
+        theta: rs.startTheta ?? 0,
+        rbState: rs.startState,
+        rbEntryArm: rs.entryArm,
+        rbExitArm: rs.exitArm,
+        rbDist: rs.startDist ?? entryOuterD,
+        rbT: 0,
+        rbRemaining: startRemaining,
+        rbMaxD: armMaxDist[rs.entryArm],
       });
     }
   }
@@ -3356,7 +4016,8 @@ export class Indramayu3DEngine {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.postProcess?.resize(window.innerWidth, window.innerHeight);
 
-    const shadowsOn = !this.isSoftwareGl && q !== 'low' && !this.insideMall && !this.insideMpp && !this.insideOffice;
+    const inInterior = this.isInsideAnyInterior();
+    const shadowsOn = !this.isSoftwareGl && q !== 'low' && !inInterior;
     this.renderer.shadowMap.enabled = shadowsOn;
     this.sunLight.castShadow = shadowsOn;
     if (!this.isSoftwareGl && q !== 'low') {
@@ -3368,13 +4029,13 @@ export class Indramayu3DEngine {
       }
     }
     if (this.postProcess) {
-      this.postProcess.bloomPass.enabled = q !== 'low';
+      this.postProcess.bloomPass.enabled = q !== 'low' && !inInterior;
     }
     if (this.rainLines && this.worldEvent.kind === 'banjir_rob') {
-      this.rainLines.visible = q !== 'low' && !this.insideMall && !this.insideMpp && !this.insideOffice;
+      this.rainLines.visible = q !== 'low' && !inInterior;
     }
     if (this.rainRipples && this.worldEvent.kind === 'banjir_rob') {
-      this.rainRipples.mesh.visible = q !== 'low' && !this.insideMall && !this.insideMpp && !this.insideOffice;
+      this.rainRipples.mesh.visible = q !== 'low' && !inInterior;
     }
   }
 
@@ -3747,9 +4408,69 @@ export class Indramayu3DEngine {
     this.nightWindowMat.opacity = nightFactor * 0.78;
   }
 
+  public syncEnergy(energy: number): void {
+    const clamped = Math.max(0, Math.min(100, energy));
+    this.liveEnergy = clamped;
+    this.isExhausted = clamped <= EXHAUSTED_ENERGY_THRESHOLD;
+    const rounded = Math.round(clamped);
+    this.lastEmittedEnergy = rounded;
+    this.profile = { ...this.profile, energy: rounded };
+  }
+
+  private emitEnergyIfChanged(): void {
+    const rounded = Math.max(0, Math.min(100, Math.round(this.liveEnergy)));
+    if (rounded !== this.lastEmittedEnergy) {
+      this.lastEmittedEnergy = rounded;
+      this.profile = { ...this.profile, energy: rounded };
+      this.callbacks.onEnergyChange?.(rounded);
+    }
+  }
+
+  private spendEnergy(amount: number): void {
+    if (amount <= 0) return;
+    this.liveEnergy = Math.max(0, this.liveEnergy - amount);
+    if (this.liveEnergy <= EXHAUSTED_ENERGY_THRESHOLD) {
+      this.isExhausted = true;
+    }
+    this.emitEnergyIfChanged();
+  }
+
+  private applyActivityEnergy(dt: number, activity: 'idle' | 'walk' | 'sprint' | 'drive'): void {
+    if (this.inputLocked || dt <= 0) return;
+    const rate = ENERGY_DRAIN_RATES[activity];
+    if (rate < 0) {
+      // Slow passive recovery when standing idle (only gently lifts up to 85% so food/rest stays meaningful)
+      if (this.liveEnergy < 85) {
+        this.liveEnergy = Math.min(85, this.liveEnergy - rate * dt);
+      }
+    } else {
+      this.liveEnergy = Math.max(0, this.liveEnergy - rate * dt);
+    }
+    if (this.liveEnergy <= EXHAUSTED_ENERGY_THRESHOLD) {
+      this.isExhausted = true;
+    } else if (this.isExhausted && this.liveEnergy >= 1) {
+      this.isExhausted = false;
+    }
+    this.emitEnergyIfChanged();
+  }
+
+  private getEnergySpeedFactor(): number {
+    if (this.isExhausted || this.liveEnergy <= EXHAUSTED_ENERGY_THRESHOLD) return 0.52;
+    if (this.liveEnergy < LOW_ENERGY_THRESHOLD) return 0.78;
+    return 1;
+  }
+
   public updateProfile(profile: CharacterProfile, teleportToSpawn = false): void {
     const nextKey = this.makeAppearanceKey(profile);
-    this.profile = profile;
+    const externalEnergyChange =
+      profile.energy !== this.lastEmittedEnergy && profile.energy !== this.lastSyncedProfileEnergy;
+    this.lastSyncedProfileEnergy = profile.energy;
+    this.profile = externalEnergyChange ? profile : { ...profile, energy: Math.round(this.liveEnergy) };
+    if (externalEnergyChange) {
+      this.liveEnergy = Math.max(0, Math.min(100, profile.energy));
+      this.lastEmittedEnergy = Math.round(this.liveEnergy);
+      this.isExhausted = this.liveEnergy <= EXHAUSTED_ENERGY_THRESHOLD;
+    }
     if (nextKey !== this.playerAppearanceKey) {
       this.playerAppearanceKey = nextKey;
       const oldPos = this.playerRig.group.position.clone();
@@ -3980,15 +4701,7 @@ export class Indramayu3DEngine {
   }
 
   private spawnStreetEvent(nowMs: number): void {
-    if (
-      this.streetEvent ||
-      this.insideMall ||
-      this.insideMpp ||
-      this.insideOffice ||
-      this.insideMinimarket ||
-      this.insideMasjid ||
-      this.wantedLevel > 0
-    ) {
+    if (this.streetEvent || this.isInsideAnyInterior() || this.wantedLevel > 0) {
       return;
     }
     // Choose a nearby road corridor so the chase stays cleanly visible & navigable
@@ -4123,14 +4836,7 @@ export class Indramayu3DEngine {
   }
 
   private updateStreetEvent(dt: number, nowMs: number): void {
-    if (
-      this.insideMall ||
-      this.insideMpp ||
-      this.insideOffice ||
-      this.insideMinimarket ||
-      this.insideMasjid ||
-      this.wantedLevel > 0
-    ) {
+    if (this.isInsideAnyInterior() || this.wantedLevel > 0) {
       if (this.streetEvent) this.clearStreetEvent(true);
       return;
     }
@@ -4222,14 +4928,7 @@ export class Indramayu3DEngine {
   }
 
   private tryCatchStreetThief(): boolean {
-    if (
-      !this.streetEvent ||
-      this.insideMall ||
-      this.insideMpp ||
-      this.insideOffice ||
-      this.insideMinimarket ||
-      this.insideMasjid
-    ) {
+    if (!this.streetEvent || this.isInsideAnyInterior()) {
       return false;
     }
     const d = Math.hypot(this.streetEvent.thief.x - this.localX, this.streetEvent.thief.y - this.localY);
@@ -4473,7 +5172,14 @@ export class Indramayu3DEngine {
       const b = active[i];
       let valid = false;
       if (b.targetType === 'local') {
-        if (this.insideMall) {
+        if (this.insideMallF2) {
+          _bubbleProj.set(
+            MALL_F2_ORIGIN.x + this.mallF2X,
+            MALL_F2_ORIGIN.y + 2.55,
+            MALL_F2_ORIGIN.z + this.mallF2Z
+          );
+          valid = true;
+        } else if (this.insideMall) {
           _bubbleProj.set(
             MALL_INTERIOR_ORIGIN.x + this.mallX,
             MALL_INTERIOR_ORIGIN.y + 2.55,
@@ -4641,17 +5347,72 @@ export class Indramayu3DEngine {
         wallH: MASJID_WALL_H,
       };
     }
+    if (this.insideMallF2) {
+      return {
+        origin: MALL_F2_ORIGIN,
+        halfW: MALL_F2_HALF_W,
+        halfD: MALL_F2_HALF_D,
+        wallH: MALL_F2_WALL_H,
+      };
+    }
+    if (this.insideKaraoke) {
+      return {
+        origin: KARAOKE_INTERIOR_ORIGIN,
+        halfW: KARAOKE_HALF_W,
+        halfD: KARAOKE_HALF_D,
+        wallH: KARAOKE_WALL_H,
+      };
+    }
     return null;
   }
 
   private isInsideAnyInterior(): boolean {
     return (
       this.insideMall ||
+      this.insideMallF2 ||
       this.insideMpp ||
       this.insideOffice ||
       this.insideMinimarket ||
-      this.insideMasjid
+      this.insideMasjid ||
+      this.insideKaraoke
     );
+  }
+
+  private updateMallF2ProjectedLabels(): void {
+    if (!this.mallF2LabelPool.length) return;
+    if (!this.insideMallF2 || !this.mallFloor2Interior) {
+      for (const el of this.mallF2LabelPool) {
+        if (el.style.display !== 'none') el.style.display = 'none';
+      }
+      return;
+    }
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    const anchors = this.mallFloor2Interior.getLabelAnchors();
+    for (let i = 0; i < this.mallF2LabelPool.length; i++) {
+      const el = this.mallF2LabelPool[i];
+      const a = anchors[i];
+      if (!a) {
+        if (el.style.display !== 'none') el.style.display = 'none';
+        continue;
+      }
+      _bubbleProj.set(a.x, a.y, a.z).project(this.camera);
+      if (_bubbleProj.z < -1 || _bubbleProj.z > 1) {
+        if (el.style.display !== 'none') el.style.display = 'none';
+        continue;
+      }
+      const sx = (_bubbleProj.x * 0.5 + 0.5) * w;
+      const sy = (-_bubbleProj.y * 0.5 + 0.5) * h;
+      if (sx < -60 || sx > w + 60 || sy < -30 || sy > h + 30) {
+        if (el.style.display !== 'none') el.style.display = 'none';
+        continue;
+      }
+      el.style.display = 'block';
+      if (el.textContent !== a.text) el.textContent = a.text;
+      el.style.borderColor = a.accent;
+      el.style.color = '#f8fafc';
+      el.style.transform = `translate3d(${sx.toFixed(1)}px,${sy.toFixed(1)}px,0) translate(-50%,-50%)`;
+    }
   }
 
   private applyInteriorLighting(origin: THREE.Vector3, wallH: number, halfW = 10): void {
@@ -4762,18 +5523,90 @@ export class Indramayu3DEngine {
   }
 
   public isInsideMall(): boolean {
-    return this.insideMall;
+    return this.insideMall || this.insideMallF2;
+  }
+
+  public enterMallF2(): void {
+    if (!this.mallFloor2Interior || this.insideMallF2) return;
+    if (this.insideMall && this.mallInterior) {
+      this.mallInterior.group.visible = false;
+      this.insideMall = false;
+    } else if (this.isInsideAnyInterior() || this.currentVehicleId) {
+      return;
+    } else {
+      this.savedOutdoorPos = { x: this.localX, y: this.localY, angle: this.localAngle };
+    }
+    this.insideMallF2 = true;
+    this.mallF2X = MALL_F2_SPAWN_POS.x;
+    this.mallF2Z = MALL_F2_SPAWN_POS.z;
+    this.mallF2Angle = MALL_F2_SPAWN_POS.angle;
+    this.lastPlayerAngle = this.mallF2Angle;
+    this.localSpeed = 0;
+    this.orbitYawOffset = 0;
+    this.orbitPitch = 0.24;
+
+    this.mallFloor2Interior.group.visible = true;
+    this.hideOutdoorForInterior();
+    const bounds = {
+      origin: MALL_F2_ORIGIN,
+      halfW: MALL_F2_HALF_W,
+      halfD: MALL_F2_HALF_D,
+      wallH: MALL_F2_WALL_H,
+    };
+    this.applyInteriorLighting(bounds.origin, bounds.wallH, bounds.halfW);
+
+    const wxIn = MALL_F2_ORIGIN.x + this.mallF2X;
+    const wyIn = MALL_F2_ORIGIN.y;
+    const wzIn = MALL_F2_ORIGIN.z + this.mallF2Z;
+    this.playerRig.group.visible = true;
+    this.playerRig.group.scale.set(1, 1, 1);
+    this.playerRig.group.position.set(wxIn, wyIn, wzIn);
+    this.playerRig.group.rotation.y = -this.mallF2Angle;
+    this.snapInteriorCamera(wxIn, wyIn, wzIn, bounds);
+    // Keep player's own 3D nameplate hidden inside Floor 2 to avoid close-camera overlap
+    if (this.playerRig.labelSprite) this.playerRig.labelSprite.visible = false;
+
+    this.lastDistrict = 'Mall Indramayu · Lantai 2';
+    this.callbacks.onDistrictChange('Mall Indramayu · Lantai 2');
+    this.emitInteractionHints(true);
+    this.callbacks.onSpeedChange(0, null);
+  }
+
+  public exitMallF2ToGround(): void {
+    if (!this.insideMallF2 || !this.mallFloor2Interior || !this.mallInterior) return;
+    this.insideMallF2 = false;
+    this.mallFloor2Interior.group.visible = false;
+    this.updateMallF2ProjectedLabels();
+    if (this.playerRig.labelSprite) this.playerRig.labelSprite.visible = true;
+
+    this.insideMall = true;
+    this.mallX = MALL_ESCALATOR_UP_POS.x;
+    this.mallZ = MALL_ESCALATOR_UP_POS.z + 2.4;
+    this.mallAngle = Math.PI / 2; // face +Z back toward atrium
+    this.lastPlayerAngle = this.mallAngle;
+    this.localSpeed = 0;
+    this.orbitYawOffset = 0;
+    this.orbitPitch = 0.26;
+
+    this.mallInterior.group.visible = true;
+    const bounds = { origin: MALL_INTERIOR_ORIGIN, halfW: MALL_HALF_W, halfD: MALL_HALF_D, wallH: 8.4 };
+    this.applyInteriorLighting(bounds.origin, bounds.wallH, bounds.halfW);
+
+    const wxIn = MALL_INTERIOR_ORIGIN.x + this.mallX;
+    const wyIn = MALL_INTERIOR_ORIGIN.y;
+    const wzIn = MALL_INTERIOR_ORIGIN.z + this.mallZ;
+    this.playerRig.group.position.set(wxIn, wyIn, wzIn);
+    this.playerRig.group.rotation.y = -this.mallAngle;
+    this.snapInteriorCamera(wxIn, wyIn, wzIn, bounds);
+
+    this.lastDistrict = 'Mall Indramayu';
+    this.callbacks.onDistrictChange('Mall Indramayu');
+    this.emitInteractionHints(true);
+    this.callbacks.onSpeedChange(0, null);
   }
 
   public enterMall(): void {
-    if (
-      this.insideMall ||
-      this.insideMpp ||
-      this.insideOffice ||
-      this.insideMinimarket ||
-      this.insideMasjid ||
-      !this.mallInterior
-    ) {
+    if (this.isInsideAnyInterior() || !this.mallInterior) {
       return;
     }
     if (this.currentVehicleId) return;
@@ -4963,6 +5796,7 @@ export class Indramayu3DEngine {
     if (
       this.insideMinimarket ||
       this.insideMasjid ||
+      this.insideKaraoke ||
       this.insideMall ||
       this.insideMpp ||
       this.insideOffice ||
@@ -5025,6 +5859,7 @@ export class Indramayu3DEngine {
   public enterMasjid(name: string): void {
     if (
       this.insideMasjid ||
+      this.insideKaraoke ||
       this.insideMinimarket ||
       this.insideMall ||
       this.insideMpp ||
@@ -5085,6 +5920,90 @@ export class Indramayu3DEngine {
     this.restoreOutdoorView();
   }
 
+  public enterKaraoke(karaokeId: string, name: string): void {
+    if (
+      this.insideKaraoke ||
+      this.insideMasjid ||
+      this.insideMinimarket ||
+      this.insideMall ||
+      this.insideMpp ||
+      this.insideOffice ||
+      !this.karaokeInterior ||
+      this.currentVehicleId
+    ) {
+      return;
+    }
+    this.savedKaraokeOutdoorPos = { x: this.localX, y: this.localY, angle: this.localAngle };
+    this.insideKaraoke = true;
+    this.activeKaraokeId = karaokeId;
+    this.activeKaraokeName = name;
+    this.karaokeX = KARAOKE_SPAWN_POS.x;
+    this.karaokeZ = KARAOKE_SPAWN_POS.z;
+    this.karaokeAngle = KARAOKE_SPAWN_POS.angle;
+    this.lastPlayerAngle = this.karaokeAngle;
+    this.localSpeed = 0;
+    this.orbitYawOffset = 0;
+    this.orbitPitch = 0.25;
+
+    this.karaokeInterior.clearBooking();
+    this.karaokeInterior.setVenue(karaokeId, name);
+    this.karaokeInterior.setVisible(true);
+    this.hideOutdoorForInterior();
+    const bounds = {
+      origin: KARAOKE_INTERIOR_ORIGIN,
+      halfW: KARAOKE_HALF_W,
+      halfD: KARAOKE_HALF_D,
+      wallH: KARAOKE_WALL_H,
+    };
+    this.applyInteriorLighting(bounds.origin, bounds.wallH, bounds.halfW);
+
+    const wxIn = bounds.origin.x + this.karaokeX;
+    const wyIn = bounds.origin.y;
+    const wzIn = bounds.origin.z + this.karaokeZ;
+    this.playerRig.group.visible = true;
+    this.playerRig.group.scale.set(1, 1, 1);
+    this.playerRig.group.position.set(wxIn, wyIn, wzIn);
+    this.playerRig.group.rotation.y = -this.karaokeAngle;
+    this.snapInteriorCamera(wxIn, wyIn, wzIn, bounds);
+
+    this.lastDistrict = name;
+    this.callbacks.onDistrictChange(name);
+    this.emitInteractionHints(true);
+    this.callbacks.onSpeedChange(0, null);
+  }
+
+  public exitKaraoke(): void {
+    if (!this.insideKaraoke || !this.karaokeInterior) return;
+    this.insideKaraoke = false;
+    this.karaokeSingTimer = 0;
+    this.karaokeInterior.clearBooking();
+    this.karaokeInterior.setVisible(false);
+    this.localX = this.savedKaraokeOutdoorPos.x;
+    this.localY = this.savedKaraokeOutdoorPos.y;
+    this.localAngle = this.savedKaraokeOutdoorPos.angle;
+    this.localSpeed = 0;
+    this.orbitYawOffset = 0;
+    this.orbitPitch = 0.34;
+    this.restoreOutdoorView();
+  }
+
+  public applyKaraokeBooking(booking: KaraokeRoomBookingState): void {
+    if (!this.karaokeInterior || !this.insideKaraoke) return;
+    this.karaokeInterior.applyBooking(booking);
+    const spot = this.karaokeInterior.getRoomSingSpot(booking.roomId);
+    this.karaokeX = spot.x;
+    this.karaokeZ = spot.z;
+    this.karaokeAngle = spot.angle;
+    this.karaokeSingTimer = 3.0;
+    this.emitInteractionHints(true);
+  }
+
+  public triggerKaraokeSingVisual(): void {
+    this.karaokeSingTimer = 3.0;
+    this.karaokeInterior?.triggerSingPulse();
+    this.playerRig.animator?.playOneShot('interact', 0.1);
+  }
+
   public triggerWudhuVisual(): void {
     this.masjidInterior?.triggerWudhuRipple();
     this.playerRig.animator?.playOneShot('interact', 0.1);
@@ -5105,11 +6024,19 @@ export class Indramayu3DEngine {
   }
 
   public teleportPlayerTo(x: number, y: number): void {
+    if (this.insideMallF2) {
+      this.insideMallF2 = false;
+      if (this.mallFloor2Interior) this.mallFloor2Interior.group.visible = false;
+      this.updateMallF2ProjectedLabels();
+      if (this.playerRig.labelSprite) this.playerRig.labelSprite.visible = true;
+      this.restoreOutdoorView();
+    }
     if (this.insideMall) this.exitMall();
     if (this.insideMpp) this.exitMpp();
     if (this.insideOffice) this.exitOffice();
     if (this.insideMinimarket) this.exitMinimarket();
     if (this.insideMasjid) this.exitMasjid();
+    if (this.insideKaraoke) this.exitKaraoke();
     this.localX = x;
     this.localY = y;
     this.localSpeed = 0;
@@ -5266,8 +6193,37 @@ export class Indramayu3DEngine {
   public triggerAction(actionKey: ActionKey): void {
     if (this.inputLocked) return;
 
-    // 0. Mall Interior exit door [E] & vendor booths [F]
+    // 0a. Mall Indramayu 2nd Floor escalator down [E] & zones [F]
+    if (this.insideMallF2 && this.mallFloor2Interior) {
+      if (actionKey === 'E' && this.mallFloor2Interior.isNearEscalator(this.mallF2X, this.mallF2Z)) {
+        if (this.callbacks.onMallFloorTransition) {
+          this.callbacks.onMallFloorTransition(1);
+        } else {
+          this.exitMallF2ToGround();
+        }
+        return;
+      }
+      if (actionKey === 'F') {
+        const zone = this.mallFloor2Interior.findNearestZone(this.mallF2X, this.mallF2Z);
+        if (zone) {
+          this.playerRig.animator?.playOneShot('interact', 0.1);
+          this.callbacks.onOpenMallF2Zone?.(zone);
+          return;
+        }
+      }
+      return;
+    }
+
+    // 0. Mall Interior exit door [E], escalator up to 2nd Floor [E] & vendor booths [F]
     if (this.insideMall && this.mallInterior) {
+      if (actionKey === 'E' && this.mallInterior.isNearEscalatorUp(this.mallX, this.mallZ)) {
+        if (this.callbacks.onMallFloorTransition) {
+          this.callbacks.onMallFloorTransition(2);
+        } else {
+          this.enterMallF2();
+        }
+        return;
+      }
       if (actionKey === 'E' && this.mallInterior.isNearExit(this.mallX, this.mallZ)) {
         if (this.callbacks.onMallTransition) {
           this.callbacks.onMallTransition(false);
@@ -5385,6 +6341,36 @@ export class Indramayu3DEngine {
       return;
     }
 
+    // 0f. Karaoke Interior exit [E], Reception Booking & Sing [F]
+    if (this.insideKaraoke && this.karaokeInterior) {
+      if (actionKey === 'E' && this.karaokeInterior.isNearExit(this.karaokeX, this.karaokeZ)) {
+        if (this.callbacks.onKaraokeTransition) {
+          this.callbacks.onKaraokeTransition(false);
+        } else {
+          this.exitKaraoke();
+        }
+        return;
+      }
+      if (actionKey === 'F') {
+        if (this.karaokeInterior.isNearReception(this.karaokeX, this.karaokeZ)) {
+          this.callbacks.onOpenKaraoke?.(this.activeKaraokeId);
+          return;
+        }
+        const nearRoom = this.karaokeInterior.getNearRoomId(this.karaokeX, this.karaokeZ);
+        const booking = this.karaokeInterior.getBooking();
+        if (nearRoom && booking && booking.roomId === nearRoom) {
+          this.triggerKaraokeSingVisual();
+          this.callbacks.onKaraokeSing?.(nearRoom);
+          return;
+        }
+        if (nearRoom) {
+          this.callbacks.onOpenKaraoke?.(this.activeKaraokeId);
+          return;
+        }
+      }
+      return;
+    }
+
     // === [R]: Risky / Illegal / Steal actions ===
     if (actionKey === 'R') {
       if (this.activeCrime) {
@@ -5471,6 +6457,17 @@ export class Indramayu3DEngine {
           this.callbacks.onMasjidTransition(true, masjidEnt.name);
         } else {
           this.enterMasjid(masjidEnt.name);
+        }
+        return;
+      }
+
+      const karEnt = this.findNearestKaraoke(92);
+      if (karEnt && this.karaokeInterior) {
+        this.playerRig.animator?.playOneShot('interact', 0.1);
+        if (this.callbacks.onKaraokeTransition) {
+          this.callbacks.onKaraokeTransition(true, karEnt.id, karEnt.name);
+        } else {
+          this.enterKaraoke(karEnt.id, karEnt.name);
         }
         return;
       }
@@ -5654,6 +6651,7 @@ export class Indramayu3DEngine {
       this.insideOffice ||
       this.insideMinimarket ||
       this.insideMasjid ||
+      this.insideKaraoke ||
       !this.currentVehicleId ||
       this.inputLocked
     ) {
@@ -5845,6 +6843,7 @@ export class Indramayu3DEngine {
     }
     if (key === ' ' && !e.repeat && !this.isInsideAnyInterior() && !this.currentVehicleId && this.playerJumpY <= 0.02) {
       this.playerJumpVel = 7.4;
+      this.spendEnergy(ENERGY_DRAIN_RATES.jump);
       this.playerRig.animator?.playOneShot('jump', 0.08);
     }
     this.keys.add(key);
@@ -5921,6 +6920,7 @@ export class Indramayu3DEngine {
       this.bubbleOverlayEl.remove();
       this.bubbleOverlayEl = null;
       this.bubblePool = [];
+      this.mallF2LabelPool = [];
     }
     this.ownedTextures.forEach((t) => t.dispose());
     this.ownedTextures = [];
@@ -5934,16 +6934,19 @@ export class Indramayu3DEngine {
     this.crowdSystem?.dispose();
     this.crowdSystem = null;
     this.mallInterior?.dispose();
+    this.mallFloor2Interior?.dispose();
     this.mppInterior?.dispose();
     this.officeInterior?.dispose();
     this.minimarketInterior?.dispose();
     this.masjidInterior?.dispose();
+    this.karaokeInterior?.dispose();
     this.propertySignMats.forEach((m) => {
       if (m.map) m.map.dispose();
       m.dispose();
     });
     this.propertySignMats.clear();
     this.mallInterior = null;
+    this.mallFloor2Interior = null;
     this.minimarketInterior = null;
     this.masjidInterior = null;
     this.playerRig.animator?.dispose();
@@ -6000,11 +7003,73 @@ export class Indramayu3DEngine {
     this.elapsed += dt;
     const input = this.getInputAxes();
 
+    // Dedicated Mall 2nd Floor Interior simulation (Cinema XXI, Gramedia, Matahari, Foodcourt)
+    if (this.insideMallF2 && this.mallFloor2Interior) {
+      const mag = Math.hypot(input.x, input.y);
+      const canSprint = input.boost && !this.isExhausted;
+      const speed = (canSprint ? 7.2 : 4.8) * this.getEnergySpeedFactor();
+      if (mag > 0.05) {
+        this.applyActivityEnergy(dt, canSprint ? 'sprint' : 'walk');
+        this.camera.getWorldDirection(_camFwd);
+        _camFwd.y = 0;
+        if (_camFwd.lengthSq() < 1e-6) _camFwd.set(0, 0, -1);
+        _camFwd.normalize();
+        _camRight.crossVectors(_camFwd, _worldUp).normalize();
+        const moveX = _camFwd.x * -input.y + _camRight.x * input.x;
+        const moveZ = _camFwd.z * -input.y + _camRight.z * input.x;
+        const ml = Math.hypot(moveX, moveZ) || 1;
+        const dx = (moveX / ml) * speed * dt;
+        const dz = (moveZ / ml) * speed * dt;
+        if (this.mallFloor2Interior.canWalkTo(this.mallF2X + dx, this.mallF2Z, 0.55)) {
+          this.mallF2X += dx;
+        }
+        if (this.mallFloor2Interior.canWalkTo(this.mallF2X, this.mallF2Z + dz, 0.55)) {
+          this.mallF2Z += dz;
+        }
+        const targetAngle = Math.atan2(moveZ / ml, moveX / ml);
+        this.mallF2Angle = lerpAngle(this.mallF2Angle, targetAngle, Math.min(1, dt * 12));
+        this.localSpeed = speed * 32 * mag;
+      } else {
+        this.applyActivityEnergy(dt, 'idle');
+        this.localSpeed = 0;
+      }
+
+      const rawAngDiff = ((this.mallF2Angle - this.lastPlayerAngle + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+      const angVel = rawAngDiff / Math.max(dt, 0.008);
+      this.lastPlayerAngle = this.mallF2Angle;
+
+      const wxIn = MALL_F2_ORIGIN.x + this.mallF2X;
+      const wyIn = MALL_F2_ORIGIN.y;
+      const wzIn = MALL_F2_ORIGIN.z + this.mallF2Z;
+      this.playerRig.group.position.set(wxIn, wyIn, wzIn);
+      this.playerRig.group.rotation.y = -this.mallF2Angle;
+      this.playerRig.animator?.updateLocomotion(dt, this.localSpeed, angVel, false);
+
+      this.mallFloor2Interior.update(dt, this.mallF2X, this.mallF2Z);
+      this.updateInteriorCamera(dt, wxIn, wyIn, wzIn, {
+        origin: MALL_F2_ORIGIN,
+        halfW: MALL_F2_HALF_W,
+        halfD: MALL_F2_HALF_D,
+        wallH: MALL_F2_WALL_H,
+      });
+      this.updateSpeechBubbles(nowMs);
+      this.updateMallF2ProjectedLabels();
+
+      this.emitInteractionHints(false);
+      if (this.lastKmh !== 0) {
+        this.lastKmh = 0;
+        this.callbacks.onSpeedChange(0, null);
+      }
+      return;
+    }
+
     // Dedicated Mall Interior simulation (pauses outdoor NPCs, crowd, traffic, weather & particles for 60 FPS)
     if (this.insideMall && this.mallInterior) {
       const mag = Math.hypot(input.x, input.y);
-      const speed = (input.boost ? 7.2 : 4.8) * (this.profile.energy < 20 ? 0.8 : 1);
+      const canSprint = input.boost && !this.isExhausted;
+      const speed = (canSprint ? 7.2 : 4.8) * this.getEnergySpeedFactor();
       if (mag > 0.05) {
+        this.applyActivityEnergy(dt, canSprint ? 'sprint' : 'walk');
         // Camera-relative strafing via getWorldDirection x UP (no in-place spinning on A/D)
         this.camera.getWorldDirection(_camFwd);
         _camFwd.y = 0;
@@ -6027,6 +7092,7 @@ export class Indramayu3DEngine {
         this.mallAngle = lerpAngle(this.mallAngle, targetAngle, Math.min(1, dt * 12));
         this.localSpeed = speed * 32 * mag;
       } else {
+        this.applyActivityEnergy(dt, 'idle');
         this.localSpeed = 0;
       }
 
@@ -6061,8 +7127,10 @@ export class Indramayu3DEngine {
     // Dedicated Mall Pelayanan Publik Interior simulation
     if (this.insideMpp && this.mppInterior) {
       const mag = Math.hypot(input.x, input.y);
-      const speed = (input.boost ? 7.2 : 4.8) * (this.profile.energy < 20 ? 0.8 : 1);
+      const canSprint = input.boost && !this.isExhausted;
+      const speed = (canSprint ? 7.2 : 4.8) * this.getEnergySpeedFactor();
       if (mag > 0.05) {
+        this.applyActivityEnergy(dt, canSprint ? 'sprint' : 'walk');
         this.camera.getWorldDirection(_camFwd);
         _camFwd.y = 0;
         if (_camFwd.lengthSq() < 1e-6) _camFwd.set(0, 0, -1);
@@ -6079,6 +7147,7 @@ export class Indramayu3DEngine {
         this.mppAngle = lerpAngle(this.mppAngle, targetAngle, Math.min(1, dt * 12));
         this.localSpeed = speed * 32 * mag;
       } else {
+        this.applyActivityEnergy(dt, 'idle');
         this.localSpeed = 0;
       }
 
@@ -6114,8 +7183,10 @@ export class Indramayu3DEngine {
     // Shared Reusable Workplace / Office Interior simulation (pauses outdoor traffic/rain/shadows)
     if (this.insideOffice && this.officeInterior) {
       const mag = Math.hypot(input.x, input.y);
-      const speed = (input.boost ? 7.2 : 4.8) * (this.profile.energy < 20 ? 0.8 : 1);
+      const canSprint = input.boost && !this.isExhausted;
+      const speed = (canSprint ? 7.2 : 4.8) * this.getEnergySpeedFactor();
       if (mag > 0.05) {
+        this.applyActivityEnergy(dt, canSprint ? 'sprint' : 'walk');
         this.camera.getWorldDirection(_camFwd);
         _camFwd.y = 0;
         if (_camFwd.lengthSq() < 1e-6) _camFwd.set(0, 0, -1);
@@ -6132,6 +7203,7 @@ export class Indramayu3DEngine {
         this.officeAngle = lerpAngle(this.officeAngle, targetAngle, Math.min(1, dt * 12));
         this.localSpeed = speed * 32 * mag;
       } else {
+        this.applyActivityEnergy(dt, 'idle');
         this.localSpeed = 0;
       }
 
@@ -6167,8 +7239,10 @@ export class Indramayu3DEngine {
     // Minimarket Interior simulation (pauses outdoor traffic/rain/shadows)
     if (this.insideMinimarket && this.minimarketInterior) {
       const mag = Math.hypot(input.x, input.y);
-      const speed = (input.boost ? 6.8 : 4.6) * (this.profile.energy < 20 ? 0.8 : 1);
+      const canSprint = input.boost && !this.isExhausted;
+      const speed = (canSprint ? 6.8 : 4.6) * this.getEnergySpeedFactor();
       if (mag > 0.05) {
+        this.applyActivityEnergy(dt, canSprint ? 'sprint' : 'walk');
         this.camera.getWorldDirection(_camFwd);
         _camFwd.y = 0;
         if (_camFwd.lengthSq() < 1e-6) _camFwd.set(0, 0, -1);
@@ -6185,6 +7259,7 @@ export class Indramayu3DEngine {
         this.miniAngle = lerpAngle(this.miniAngle, targetAngle, Math.min(1, dt * 12));
         this.localSpeed = speed * 32 * mag;
       } else {
+        this.applyActivityEnergy(dt, 'idle');
         this.localSpeed = 0;
       }
 
@@ -6216,11 +7291,13 @@ export class Indramayu3DEngine {
     if (this.insideMasjid && this.masjidInterior) {
       if (this.prayerAnimTimer > 0) {
         this.prayerAnimTimer = Math.max(0, this.prayerAnimTimer - dt);
+        this.applyActivityEnergy(dt, 'idle');
         this.localSpeed = 0;
       } else {
         const mag = Math.hypot(input.x, input.y);
-        const speed = 4.2;
+        const speed = 4.2 * this.getEnergySpeedFactor();
         if (mag > 0.05) {
+          this.applyActivityEnergy(dt, 'walk');
           this.camera.getWorldDirection(_camFwd);
           _camFwd.y = 0;
           if (_camFwd.lengthSq() < 1e-6) _camFwd.set(0, 0, -1);
@@ -6237,6 +7314,7 @@ export class Indramayu3DEngine {
           this.masjidAngle = lerpAngle(this.masjidAngle, targetAngle, Math.min(1, dt * 11));
           this.localSpeed = speed * 30 * mag;
         } else {
+          this.applyActivityEnergy(dt, 'idle');
           this.localSpeed = 0;
         }
       }
@@ -6256,6 +7334,64 @@ export class Indramayu3DEngine {
         halfW: MASJID_HALF_W,
         halfD: MASJID_HALF_D,
         wallH: MASJID_WALL_H,
+      });
+      this.emitInteractionHints(false);
+      if (this.lastKmh !== 0) {
+        this.lastKmh = 0;
+        this.callbacks.onSpeedChange(0, null);
+      }
+      return;
+    }
+
+    // Karaoke Interior simulation (lobby booking, 3 rooms, drinks & optional LC companion)
+    if (this.insideKaraoke && this.karaokeInterior) {
+      if (this.karaokeSingTimer > 0) {
+        this.karaokeSingTimer = Math.max(0, this.karaokeSingTimer - dt);
+        this.applyActivityEnergy(dt, 'idle');
+        this.localSpeed = 0;
+      } else {
+        const mag = Math.hypot(input.x, input.y);
+        const speed = 4.4 * this.getEnergySpeedFactor();
+        if (mag > 0.05) {
+          this.applyActivityEnergy(dt, 'walk');
+          this.camera.getWorldDirection(_camFwd);
+          _camFwd.y = 0;
+          if (_camFwd.lengthSq() < 1e-6) _camFwd.set(0, 0, -1);
+          _camFwd.normalize();
+          _camRight.crossVectors(_camFwd, _worldUp).normalize();
+          const moveX = _camFwd.x * -input.y + _camRight.x * input.x;
+          const moveZ = _camFwd.z * -input.y + _camRight.z * input.x;
+          const ml = Math.hypot(moveX, moveZ) || 1;
+          const dx = (moveX / ml) * speed * dt;
+          const dz = (moveZ / ml) * speed * dt;
+          if (this.karaokeInterior.canWalkTo(this.karaokeX + dx, this.karaokeZ, 0.45)) this.karaokeX += dx;
+          if (this.karaokeInterior.canWalkTo(this.karaokeX, this.karaokeZ + dz, 0.45)) this.karaokeZ += dz;
+          const targetAngle = Math.atan2(moveZ / ml, moveX / ml);
+          this.karaokeAngle = lerpAngle(this.karaokeAngle, targetAngle, Math.min(1, dt * 11));
+          this.localSpeed = speed * 30 * mag;
+        } else {
+          this.applyActivityEnergy(dt, 'idle');
+          this.localSpeed = 0;
+        }
+      }
+
+      const wxIn = KARAOKE_INTERIOR_ORIGIN.x + this.karaokeX;
+      const wyIn =
+        KARAOKE_INTERIOR_ORIGIN.y +
+        (this.karaokeSingTimer > 0 ? Math.abs(Math.sin(performance.now() * 0.01)) * 0.08 : 0);
+      const wzIn = KARAOKE_INTERIOR_ORIGIN.z + this.karaokeZ;
+      this.playerRig.group.visible = true;
+      this.playerRig.group.scale.set(1, 1, 1);
+      this.playerRig.group.position.set(wxIn, wyIn, wzIn);
+      this.playerRig.group.rotation.y = -this.karaokeAngle;
+      this.playerRig.animator?.updateLocomotion(dt, this.localSpeed, 0, false);
+
+      this.karaokeInterior.update(dt);
+      this.updateInteriorCamera(dt, wxIn, KARAOKE_INTERIOR_ORIGIN.y, wzIn, {
+        origin: KARAOKE_INTERIOR_ORIGIN,
+        halfW: KARAOKE_HALF_W,
+        halfD: KARAOKE_HALF_D,
+        wallH: KARAOKE_WALL_H,
       });
       this.emitInteractionHints(false);
       if (this.lastKmh !== 0) {
@@ -6332,13 +7468,16 @@ export class Indramayu3DEngine {
           this.playerRig.group.visible = false;
         }
         moving = Math.abs(this.localSpeed) > 10;
+        this.applyActivityEnergy(dt, moving ? 'drive' : 'idle');
       }
     } else {
       // Camera-relative GTA movement: A/D strafe cleanly via camera.getWorldDirection x UP
       const mag = Math.hypot(input.x, input.y);
-      const speed = (input.boost ? 225 : 155) * (this.profile.energy < 20 ? 0.78 : 1);
+      const canSprint = input.boost && !this.isExhausted;
+      const speed = (canSprint ? 225 : 155) * this.getEnergySpeedFactor();
       if (mag > 0.05) {
         moving = true;
+        this.applyActivityEnergy(dt, canSprint ? 'sprint' : 'walk');
         let moveX = input.x;
         let moveY = input.y;
         if (this.cameraMode === 'gta' || this.cameraMode === 'taktis') {
@@ -6363,8 +7502,9 @@ export class Indramayu3DEngine {
         if (canMoveTo(this.localX, ny, 13)) this.localY = ny;
 
         this.localSpeed = speed * mag;
-        this.localWalkPhase += dt * (input.boost ? 14 : 10);
+        this.localWalkPhase += dt * (canSprint ? 14 : 10);
       } else {
+        this.applyActivityEnergy(dt, 'idle');
         this.localSpeed = 0;
       }
 
@@ -6521,7 +7661,147 @@ export class Indramayu3DEngine {
     this.crowdSystem?.update(dt, this.localX, this.localY);
 
     // Animate ambient traffic with distance culling (hide > 140m)
+    const rbArmMax = [430, 420, 420, 460];
+    const rbLaneOff = 22;
+    const rbEntryOuterD = BUNDERAN_MANGGA.outerR + 40;
+    const rbArmPt = (arm: number, dist: number, leftOff: number) => {
+      const a = arm * Math.PI * 0.5;
+      return {
+        x: BUNDERAN_MANGGA.x + Math.cos(a) * dist + Math.sin(a) * leftOff,
+        y: BUNDERAN_MANGGA.y + Math.sin(a) * dist - Math.cos(a) * leftOff,
+      };
+    };
+
     for (const c of this.trafficCars) {
+      if (c.mode === 'roundabout' && c.laneR !== undefined && c.rbState) {
+        // Lightweight spacing/yield guard against other roundabout vehicles moving in the same direction
+        const hx = Math.cos(c.angle);
+        const hy = Math.sin(c.angle);
+        let speedScale = 1;
+        for (const other of this.trafficCars) {
+          if (other === c || other.mode !== 'roundabout') continue;
+          const dx = other.x - c.x;
+          const dy = other.y - c.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 0.1 && dist < 105) {
+            const forward = (dx * hx + dy * hy) / dist;
+            const sameDir = Math.cos(other.angle) * hx + Math.sin(other.angle) * hy;
+            if (forward > 0.65 && sameDir > 0.55) {
+              speedScale = Math.min(speedScale, dist < 58 ? 0.05 : 0.35);
+            }
+          }
+        }
+        const effSpeed = c.baseSpeed * speedScale;
+        const entryArm = c.rbEntryArm ?? 0;
+        const exitArm = c.rbExitArm ?? ((entryArm + 2) % 4);
+        const laneR = c.laneR;
+
+        if (c.rbState === 'approach') {
+          c.rbDist = (c.rbDist ?? rbArmMax[entryArm]) - effSpeed * dt;
+          if (c.rbDist <= rbEntryOuterD) {
+            // Smooth quadratic Bezier entry onto CCW ring (zero monument clipping)
+            const p0 = rbArmPt(entryArm, rbEntryOuterD, -rbLaneOff);
+            const p1 = rbArmPt(entryArm, BUNDERAN_MANGGA.outerR - 4, -rbLaneOff * 0.65);
+            const enterTh = entryArm * Math.PI * 0.5 + 0.24;
+            const p2x = BUNDERAN_MANGGA.x + Math.cos(enterTh) * laneR;
+            const p2y = BUNDERAN_MANGGA.y + Math.sin(enterTh) * laneR;
+            const estLen = Math.hypot(p1.x - p0.x, p1.y - p0.y) + Math.hypot(p2x - p1.x, p2y - p1.y);
+            c.rbCurve = { p0x: p0.x, p0y: p0.y, p1x: p1.x, p1y: p1.y, p2x, p2y, len: Math.max(40, estLen) };
+            c.rbT = 0;
+            c.theta = enterTh;
+            c.rbState = 'enter';
+          } else {
+            const pt = rbArmPt(entryArm, c.rbDist, -rbLaneOff);
+            c.x = pt.x;
+            c.y = pt.y;
+            c.angle = entryArm * Math.PI * 0.5 + Math.PI;
+          }
+        } else if (c.rbState === 'enter' && c.rbCurve) {
+          c.rbT = (c.rbT ?? 0) + (effSpeed * dt) / c.rbCurve.len;
+          const t = Math.min(1, c.rbT);
+          const u = 1 - t;
+          const cv = c.rbCurve;
+          c.x = u * u * cv.p0x + 2 * u * t * cv.p1x + t * t * cv.p2x;
+          c.y = u * u * cv.p0y + 2 * u * t * cv.p1y + t * t * cv.p2y;
+          const tx = 2 * u * (cv.p1x - cv.p0x) + 2 * t * (cv.p2x - cv.p1x);
+          const ty = 2 * u * (cv.p1y - cv.p0y) + 2 * t * (cv.p2y - cv.p1y);
+          c.angle = Math.atan2(ty, tx);
+          if (c.rbT >= 1) {
+            const enterTh = entryArm * Math.PI * 0.5 + 0.24;
+            const exitTh = exitArm * Math.PI * 0.5 - 0.24;
+            let rem = enterTh - exitTh;
+            while (rem <= 0.5) rem += Math.PI * 2;
+            c.theta = enterTh;
+            c.rbRemaining = rem;
+            c.rbState = 'ring';
+          }
+        } else if (c.rbState === 'ring') {
+          // Strictly COUNTERCLOCKWISE on top-down map (+x East, +y South) => decreasing theta
+          const dTheta = (effSpeed / laneR) * dt;
+          c.theta = (c.theta ?? 0) - dTheta;
+          c.rbRemaining = (c.rbRemaining ?? 0) - dTheta;
+          c.x = BUNDERAN_MANGGA.x + Math.cos(c.theta) * laneR;
+          c.y = BUNDERAN_MANGGA.y + Math.sin(c.theta) * laneR;
+          c.angle = c.theta - Math.PI * 0.5;
+          if (c.rbRemaining <= 0) {
+            // Smooth quadratic Bezier exit off CCW ring onto outbound LHD lane
+            const exitTh = exitArm * Math.PI * 0.5 - 0.24;
+            const p0x = BUNDERAN_MANGGA.x + Math.cos(exitTh) * laneR;
+            const p0y = BUNDERAN_MANGGA.y + Math.sin(exitTh) * laneR;
+            const p1 = rbArmPt(exitArm, BUNDERAN_MANGGA.outerR - 4, rbLaneOff * 0.65);
+            const p2 = rbArmPt(exitArm, rbEntryOuterD, rbLaneOff);
+            const estLen = Math.hypot(p1.x - p0x, p1.y - p0y) + Math.hypot(p2.x - p1.x, p2.y - p1.y);
+            c.rbCurve = { p0x, p0y, p1x: p1.x, p1y: p1.y, p2x: p2.x, p2y: p2.y, len: Math.max(40, estLen) };
+            c.rbT = 0;
+            c.rbState = 'exit';
+          }
+        } else if (c.rbState === 'exit' && c.rbCurve) {
+          c.rbT = (c.rbT ?? 0) + (effSpeed * dt) / c.rbCurve.len;
+          const t = Math.min(1, c.rbT);
+          const u = 1 - t;
+          const cv = c.rbCurve;
+          c.x = u * u * cv.p0x + 2 * u * t * cv.p1x + t * t * cv.p2x;
+          c.y = u * u * cv.p0y + 2 * u * t * cv.p1y + t * t * cv.p2y;
+          const tx = 2 * u * (cv.p1x - cv.p0x) + 2 * t * (cv.p2x - cv.p1x);
+          const ty = 2 * u * (cv.p1y - cv.p0y) + 2 * t * (cv.p2y - cv.p1y);
+          c.angle = Math.atan2(ty, tx);
+          if (c.rbT >= 1) {
+            c.rbDist = rbEntryOuterD;
+            c.rbMaxD = rbArmMax[exitArm];
+            c.rbState = 'depart';
+          }
+        } else if (c.rbState === 'depart') {
+          c.rbDist = (c.rbDist ?? rbEntryOuterD) + effSpeed * dt;
+          if (c.rbDist >= (c.rbMaxD ?? rbArmMax[exitArm])) {
+            // Recycle cleanly onto the next arm with a guaranteed different exit arm (1, 2, or 3 quarter turns CCW)
+            const nextEntry = (exitArm + 1) % 4;
+            const turnSteps = 1 + ((Math.floor(this.elapsed * 3.7) + nextEntry) % 3);
+            const nextExit = (nextEntry + turnSteps) % 4;
+            c.rbEntryArm = nextEntry;
+            c.rbExitArm = nextExit;
+            c.rbDist = rbArmMax[nextEntry];
+            c.rbMaxD = rbArmMax[nextEntry];
+            c.rbState = 'approach';
+            const pt = rbArmPt(nextEntry, c.rbDist, -rbLaneOff);
+            c.x = pt.x;
+            c.y = pt.y;
+            c.angle = nextEntry * Math.PI * 0.5 + Math.PI;
+          } else {
+            const pt = rbArmPt(exitArm, c.rbDist, rbLaneOff);
+            c.x = pt.x;
+            c.y = pt.y;
+            c.angle = exitArm * Math.PI * 0.5;
+          }
+        }
+
+        const nearCar = Math.hypot(c.x - this.localX, c.y - this.localY) < 1750;
+        c.mesh.visible = nearCar;
+        if (nearCar) {
+          c.mesh.position.set(wx(c.x), 0, wz(c.y));
+          c.mesh.rotation.y = -c.angle;
+        }
+        continue;
+      }
       if (c.axis === 'h') {
         c.x += c.dir * c.speed * dt;
         if (c.dir === 1 && c.x > c.maxPos) c.x = c.minPos;
@@ -6928,7 +8208,21 @@ export class Indramayu3DEngine {
 
   private computeInteractionHints(): InteractionHint[] {
     const hints: InteractionHint[] = [];
+    if (this.insideMallF2 && this.mallFloor2Interior) {
+      if (this.mallFloor2Interior.isNearEscalator(this.mallF2X, this.mallF2Z)) {
+        hints.push({ key: 'E', kind: 'mall_f2_down', label: 'Turun ke Lantai 1' });
+      }
+      const zone = this.mallFloor2Interior.findNearestZone(this.mallF2X, this.mallF2Z);
+      if (zone) {
+        hints.push({ key: 'F', kind: 'mall_f2_zone', label: zone.promptLabel });
+      }
+      return hints;
+    }
+
     if (this.insideMall && this.mallInterior) {
+      if (this.mallInterior.isNearEscalatorUp(this.mallX, this.mallZ)) {
+        hints.push({ key: 'E', kind: 'mall_escalator_up', label: 'Naik Eskalator · Lantai 2' });
+      }
       if (this.mallInterior.isNearExit(this.mallX, this.mallZ)) {
         hints.push({ key: 'E', kind: 'mall_exit', label: 'Keluar Mall' });
       }
@@ -7018,14 +8312,41 @@ export class Indramayu3DEngine {
       return hints;
     }
 
+    if (this.insideKaraoke && this.karaokeInterior) {
+      if (this.karaokeInterior.isNearExit(this.karaokeX, this.karaokeZ)) {
+        hints.push({ key: 'E', kind: 'karaoke_exit', label: `Keluar ${this.activeKaraokeName}` });
+      }
+      if (this.karaokeInterior.isNearReception(this.karaokeX, this.karaokeZ)) {
+        hints.push({ key: 'F', kind: 'karaoke_reception', label: 'Pesan Room, Minuman & LC' });
+      } else {
+        const nearRoom = this.karaokeInterior.getNearRoomId(this.karaokeX, this.karaokeZ);
+        const booking = this.karaokeInterior.getBooking();
+        if (nearRoom && booking && booking.roomId === nearRoom) {
+          hints.push({
+            key: 'F',
+            kind: 'karaoke_sing',
+            label: booking.withLc ? 'Nyanyi & Seru-seruan Bareng LC!' : 'Nyanyi & Seru-seruan!',
+          });
+        } else if (nearRoom) {
+          hints.push({
+            key: 'F',
+            kind: 'karaoke_reception',
+            label: 'Pesan Room Ini di Resepsionis',
+          });
+        }
+      }
+      return hints;
+    }
+
     // [E] Enter / Exit doors, buildings, hiding spots, vehicles
     if (this.currentVehicleId) {
       hints.push({ key: 'E', kind: 'vehicle', label: 'Keluar Kendaraan · H Klakson', vehicleId: this.currentVehicleId });
     } else {
       const miniEnt = this.findNearestMinimarketEntrance(84);
       const masjidEnt = !miniEnt ? this.findNearestMasjidEntrance(92) : null;
-      const place = !miniEnt && !masjidEnt ? this.findNearestPlace(86) : null;
-      const wpEnt = !miniEnt && !masjidEnt && !place ? this.findNearestWorkplaceEntrance(96) : null;
+      const karEnt = !miniEnt && !masjidEnt ? this.findNearestKaraoke(92) : null;
+      const place = !miniEnt && !masjidEnt && !karEnt ? this.findNearestPlace(86) : null;
+      const wpEnt = !miniEnt && !masjidEnt && !karEnt && !place ? this.findNearestWorkplaceEntrance(96) : null;
       if (miniEnt) {
         hints.push({
           key: 'E',
@@ -7039,6 +8360,13 @@ export class Indramayu3DEngine {
           kind: 'masjid_enter',
           label: `Masuk ${masjidEnt.name}`,
           venueId: masjidEnt.id,
+        });
+      } else if (karEnt) {
+        hints.push({
+          key: 'E',
+          kind: 'karaoke_enter',
+          label: `Masuk ${karEnt.name}`,
+          venueId: karEnt.id,
         });
       } else if (place) {
         hints.push({ key: 'E', kind: 'shop', label: `Masuk ${place.name}`, shopId: place.shopId });
@@ -7253,18 +8581,22 @@ export class Indramayu3DEngine {
     const cx = w / 2;
     const cy = h / 2;
 
-    const pAngle = this.insideMall
-      ? this.mallAngle
-      : this.insideMpp
-        ? this.mppAngle
-        : this.insideOffice
-          ? this.officeAngle
-          : this.insideMinimarket
-            ? this.miniAngle
-            : this.insideMasjid
-              ? this.masjidAngle
-              : this.localAngle;
-    const pX = this.insideMall
+    const pAngle = this.insideMallF2
+      ? this.mallF2Angle
+      : this.insideMall
+        ? this.mallAngle
+        : this.insideMpp
+          ? this.mppAngle
+          : this.insideOffice
+            ? this.officeAngle
+            : this.insideMinimarket
+              ? this.miniAngle
+              : this.insideMasjid
+                ? this.masjidAngle
+                : this.insideKaraoke
+                  ? this.karaokeAngle
+                  : this.localAngle;
+    const pX = this.insideMall || this.insideMallF2
       ? this.savedOutdoorPos.x
       : this.insideMpp
         ? this.savedMppOutdoorPos.x
@@ -7274,8 +8606,10 @@ export class Indramayu3DEngine {
             ? this.savedMiniOutdoorPos.x
             : this.insideMasjid
               ? this.savedMasjidOutdoorPos.x
-              : this.localX;
-    const pY = this.insideMall
+              : this.insideKaraoke
+                ? this.savedKaraokeOutdoorPos.x
+                : this.localX;
+    const pY = this.insideMall || this.insideMallF2
       ? this.savedOutdoorPos.y
       : this.insideMpp
         ? this.savedMppOutdoorPos.y
@@ -7285,7 +8619,9 @@ export class Indramayu3DEngine {
             ? this.savedMiniOutdoorPos.y
             : this.insideMasjid
               ? this.savedMasjidOutdoorPos.y
-              : this.localY;
+              : this.insideKaraoke
+                ? this.savedKaraokeOutdoorPos.y
+                : this.localY;
 
     // 1:1 uniform player-centered radar scale (toggleable zoom 1x / 2x)
     const s = (this.minimapZoom === 2 ? 0.24 : 0.13) * (w / 200);
@@ -7366,18 +8702,91 @@ export class Indramayu3DEngine {
       ctx.fillRect(mx(pk.x), my(pk.y), pk.w * s, pk.h * s);
     }
 
-    // Bunderan Mangga
-    ctx.strokeStyle = 'rgba(226, 232, 240, 0.5)';
-    ctx.lineWidth = 1.2;
-    ctx.fillStyle = '#2f3947';
-    ctx.beginPath();
-    ctx.arc(mx(BUNDERAN_MANGGA.x), my(BUNDERAN_MANGGA.y), BUNDERAN_MANGGA.outerR * s, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#f59e0b';
-    ctx.beginPath();
-    ctx.arc(mx(BUNDERAN_MANGGA.x), my(BUNDERAN_MANGGA.y), Math.max(2.6, BUNDERAN_MANGGA.innerR * s), 0, Math.PI * 2);
-    ctx.fill();
+    // Bunderan Mangga (1:1 hollow circular asphalt ring + dashed divider + curb + green island + golden Mangga)
+    {
+      const bx = mx(BUNDERAN_MANGGA.x);
+      const by = my(BUNDERAN_MANGGA.y);
+      const boR = BUNDERAN_MANGGA.outerR * s;
+      const biR = BUNDERAN_MANGGA.innerR * s;
+      const bmR = (boR + biR) * 0.5;
+
+      // Asphalt ring
+      ctx.fillStyle = '#334155';
+      ctx.beginPath();
+      ctx.arc(bx, by, boR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Dashed white mid-lane divider
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.72)';
+      ctx.lineWidth = Math.max(0.7, s * 3.5);
+      ctx.setLineDash([Math.max(2, s * 14), Math.max(2, s * 12)]);
+      ctx.beginPath();
+      ctx.arc(bx, by, bmR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Outer curb arc borders (all 4 diagonal quadrants)
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.75)';
+      ctx.lineWidth = 1.25;
+      const curbArcs: Array<[number, number]> = [
+        [0.48, 1.09],
+        [2.05, 2.66],
+        [-2.66, -2.05],
+        [-1.09, -0.48],
+      ];
+      for (const [a0, a1] of curbArcs) {
+        ctx.beginPath();
+        ctx.arc(bx, by, boR, a0, a1);
+        ctx.stroke();
+      }
+
+      // Symmetric crosswalk ticks (S, N, E, W)
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.8)';
+      ctx.lineWidth = Math.max(0.8, s * 3);
+      const zLen = Math.max(1.8, s * 8);
+      ctx.beginPath();
+      ctx.moveTo(bx - zLen, my(BUNDERAN_MANGGA.y + BUNDERAN_MANGGA.outerR + 10));
+      ctx.lineTo(bx + zLen, my(BUNDERAN_MANGGA.y + BUNDERAN_MANGGA.outerR + 10));
+      ctx.moveTo(bx - zLen, my(BUNDERAN_MANGGA.y - BUNDERAN_MANGGA.outerR - 10));
+      ctx.lineTo(bx + zLen, my(BUNDERAN_MANGGA.y - BUNDERAN_MANGGA.outerR - 10));
+      ctx.moveTo(mx(BUNDERAN_MANGGA.x + BUNDERAN_MANGGA.outerR + 10), by - zLen);
+      ctx.lineTo(mx(BUNDERAN_MANGGA.x + BUNDERAN_MANGGA.outerR + 10), by + zLen);
+      ctx.moveTo(mx(BUNDERAN_MANGGA.x - BUNDERAN_MANGGA.outerR - 10), by - zLen);
+      ctx.lineTo(mx(BUNDERAN_MANGGA.x - BUNDERAN_MANGGA.outerR - 10), by + zLen);
+      ctx.stroke();
+
+      // Central landscaped green island with crisp white curb
+      ctx.fillStyle = '#2d6a4f';
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.arc(bx, by, Math.max(3, biR), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Golden Mangga monument center
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.arc(bx, by, Math.max(2.1, biR * 0.42), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Alun-Alun Monumen Bambu Runcing mini marker
+    {
+      const ax = mx(1468);
+      const ay = my(1374);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.arc(ax, ay, Math.max(2.2, 18 * s), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.moveTo(ax, ay - Math.max(2.8, 22 * s));
+      ctx.lineTo(ax - Math.max(1.8, 12 * s), ay + Math.max(1.6, 10 * s));
+      ctx.lineTo(ax + Math.max(1.8, 12 * s), ay + Math.max(1.6, 10 * s));
+      ctx.closePath();
+      ctx.fill();
+    }
 
     // Railway line
     ctx.strokeStyle = '#94a3b8';
@@ -7602,13 +9011,7 @@ export class Indramayu3DEngine {
     // Sharp unmistakable Player Directional Arrow dead-center (1:1 rotation)
     ctx.save();
     ctx.translate(cx, cy);
-    if (
-      this.insideMall ||
-      this.insideMpp ||
-      this.insideOffice ||
-      this.insideMinimarket ||
-      this.insideMasjid
-    ) {
+    if (this.isInsideAnyInterior()) {
       ctx.strokeStyle = '#38bdf8';
       ctx.lineWidth = 1.6;
       ctx.beginPath();

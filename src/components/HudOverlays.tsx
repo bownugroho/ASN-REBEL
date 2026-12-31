@@ -32,6 +32,7 @@ import {
   Navigation,
   X,
   Gauge,
+  Menu,
 } from 'lucide-react';
 import {
   AGENCY_MAP,
@@ -182,16 +183,23 @@ export function HudOverlays({
   onOpenRoleSelector,
 }: HudOverlaysProps) {
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
-  const chatInputRef = useRef<HTMLInputElement | null>(null);
-  const chatListRef = useRef<HTMLDivElement | null>(null);
+  const desktopChatInputRef = useRef<HTMLInputElement | null>(null);
+  const mobileChatInputRef = useRef<HTMLInputElement | null>(null);
+  const desktopChatListRef = useRef<HTMLDivElement | null>(null);
+  const mobileChatListRef = useRef<HTMLDivElement | null>(null);
+  const prevChatCountRef = useRef<number>(chatMessages.length);
   const joyRef = useRef<HTMLDivElement | null>(null);
   const activeJoyPointerRef = useRef<number | null>(null);
   const pedalRef = useRef<{ boost: boolean; brake: boolean }>({ boost: false, brake: false });
 
   const [chatText, setChatText] = useState('');
   const [chatCollapsed, setChatCollapsed] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 768 : true
+    typeof window !== 'undefined' ? window.innerWidth <= 900 : true
   );
+  const [hasUnreadChat, setHasUnreadChat] = useState(false);
+  const [hasUnreadEvent, setHasUnreadEvent] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [showAttendanceMobile, setShowAttendanceMobile] = useState(false);
   const [knobOffset, setKnobOffset] = useState({ x: 0, y: 0 });
   const [gasPressed, setGasPressed] = useState(false);
   const [brakePressed, setBrakePressed] = useState(false);
@@ -207,10 +215,38 @@ export function HudOverlays({
   }, [onMinimapReady]);
 
   useEffect(() => {
-    if (chatListRef.current) {
-      chatListRef.current.scrollTop = chatListRef.current.scrollHeight;
+    if (desktopChatListRef.current) {
+      desktopChatListRef.current.scrollTop = desktopChatListRef.current.scrollHeight;
+    }
+    if (mobileChatListRef.current) {
+      mobileChatListRef.current.scrollTop = mobileChatListRef.current.scrollHeight;
     }
   }, [chatMessages, chatCollapsed]);
+
+  useEffect(() => {
+    const prev = prevChatCountRef.current;
+    if (chatMessages.length > prev) {
+      const incoming = chatMessages.slice(prev);
+      if (chatCollapsed) {
+        setHasUnreadChat(true);
+        if (incoming.some((m) => m.system || m.text.includes('[KEJADIAN]'))) {
+          setHasUnreadEvent(true);
+        }
+      }
+    }
+    prevChatCountRef.current = chatMessages.length;
+  }, [chatMessages, chatCollapsed]);
+
+  const toggleChat = () => {
+    setChatCollapsed((prev) => {
+      const next = !prev;
+      if (!next) {
+        setHasUnreadChat(false);
+        setHasUnreadEvent(false);
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (wantedLevel <= 0) return;
@@ -224,25 +260,38 @@ export function HudOverlays({
       if (e.key === 'Enter' && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'BUTTON') {
         e.preventDefault();
         setChatCollapsed(false);
-        setTimeout(() => chatInputRef.current?.focus(), 20);
+        setHasUnreadChat(false);
+        setHasUnreadEvent(false);
+        setTimeout(() => {
+          const isMobile = window.innerWidth <= 900;
+          (isMobile ? mobileChatInputRef.current : desktopChatInputRef.current)?.focus();
+        }, 20);
       }
-      if (e.key === 'Escape' && document.activeElement === chatInputRef.current) {
-        chatInputRef.current?.blur();
+      if (e.key === 'Escape') {
+        if (document.activeElement === desktopChatInputRef.current) {
+          desktopChatInputRef.current?.blur();
+        } else if (document.activeElement === mobileChatInputRef.current) {
+          mobileChatInputRef.current?.blur();
+        } else if (menuOpen) {
+          setMenuOpen(false);
+        }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [menuOpen]);
 
   const submitChat = (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatText.trim()) {
-      chatInputRef.current?.blur();
+      desktopChatInputRef.current?.blur();
+      mobileChatInputRef.current?.blur();
       return;
     }
     onSendChat(chatText);
     setChatText('');
-    chatInputRef.current?.blur();
+    desktopChatInputRef.current?.blur();
+    mobileChatInputRef.current?.blur();
   };
 
   const updateJoystickFromClient = (clientX: number, clientY: number) => {
@@ -355,26 +404,26 @@ export function HudOverlays({
   ];
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-1.5 sm:p-3 safe-top safe-bottom select-none">
-      {/* === TOP HUD BAR (slim mobile-game layout) === */}
+    <div className="hud-root pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-1.5 sm:p-3 safe-top safe-bottom select-none">
+      {/* === TOP HUD BAR === */}
       <div className="flex flex-col gap-1">
         <div className="flex items-start justify-between gap-1.5">
-          {/* Top-Left: Compact Radar Minimap + District + Quick Chat Toggle */}
+          {/* Top-Left: Compact Square Minimap + Single-Line Location/Clock Pill */}
           <div className="pointer-events-auto flex flex-col gap-1 shrink-0">
-            <div className="relative rounded-xl overflow-hidden border border-slate-300/35 bg-[#0f1722] shadow-lg">
+            <div className="hud-minimap-box relative border border-slate-300/35 shadow-lg">
               <canvas
                 ref={minimapRef}
                 width={220}
                 height={176}
-                className="block w-[104px] h-[84px] sm:w-[176px] sm:h-[140px]"
+                className="hud-minimap-canvas"
               />
-              <div className="absolute bottom-1 right-1 flex items-center gap-1">
+              <div className="absolute bottom-1 right-1 flex items-center gap-0.5">
                 {onToggleMinimapZoom && (
                   <button
                     type="button"
                     onClick={onToggleMinimapZoom}
                     title="Zoom Radar"
-                    className="px-1.5 py-0.5 rounded bg-slate-900/95 hover:bg-sky-500 hover:text-slate-950 text-[9px] sm:text-[10px] font-mono font-bold text-slate-100 border border-white/25 transition-colors"
+                    className="px-1 py-0.5 rounded bg-slate-900/95 hover:bg-sky-500 hover:text-slate-950 text-[8.5px] sm:text-[10px] font-mono font-bold text-slate-100 border border-white/25 leading-none transition-colors"
                   >
                     {minimapZoom}x
                   </button>
@@ -383,41 +432,53 @@ export function HudOverlays({
                   type="button"
                   onClick={onOpenFullMap}
                   title="Peta Penuh (M)"
-                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-900/95 hover:bg-amber-500 hover:text-slate-950 text-[9px] sm:text-[10px] font-bold text-slate-100 border border-white/25 transition-colors"
+                  className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-slate-900/95 hover:bg-amber-500 hover:text-slate-950 text-[8.5px] sm:text-[10px] font-bold text-slate-100 border border-white/25 leading-none transition-colors"
                 >
                   <MapIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
                   M
                 </button>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-1">
-              <div className="px-1.5 sm:px-2 py-0.5 rounded bg-slate-950/90 border border-white/15 text-[9px] sm:text-[11px] font-semibold text-amber-200 max-w-[100px] sm:max-w-[175px] truncate">
+
+            {/* Mobile: One ultra-compact single-line location · clock badge (tap to toggle attendance bar) */}
+            <button
+              type="button"
+              onClick={() => setShowAttendanceMobile((v) => !v)}
+              title="Ketuk untuk lihat absen harian"
+              className={`hud-mobile-only hud-location-pill items-center gap-1 border font-semibold shadow ${clockBadgeStyle}`}
+            >
+              <ClockIcon className="w-2.5 h-2.5 shrink-0" />
+              <span className="text-amber-200 truncate">{district}</span>
+              <span aria-hidden="true" className="opacity-55 shrink-0">·</span>
+              <span className="font-mono tabular-nums font-bold shrink-0">{gameClock.formatted}</span>
+              {(inCheckInWindow || inCheckOutWindow) && (
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
+              )}
+            </button>
+
+            {/* Desktop: Separate district & clock badges */}
+            <div className="hud-desktop-only flex-wrap items-center gap-1">
+              <div className="px-2 py-0.5 rounded bg-slate-950/90 border border-white/15 text-[11px] font-semibold text-amber-200 max-w-[175px] truncate">
                 {district}
               </div>
               <div
-                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9px] sm:text-[10px] font-mono tabular-nums font-bold ${clockBadgeStyle}`}
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono tabular-nums font-bold ${clockBadgeStyle}`}
               >
-                <ClockIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+                <ClockIcon className="w-3 h-3 shrink-0" />
                 <span>H{gameClock.dayNumber}</span>
                 <span>{gameClock.formatted}</span>
-                <span className="hidden sm:inline font-sans font-semibold opacity-85">
+                <span className="font-sans font-semibold opacity-85">
                   {gameClock.phaseLabel}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setChatCollapsed((v) => !v)}
-                className="sm:hidden inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-950/90 border border-white/20 text-[9px] font-semibold text-slate-100"
-              >
-                <MessageSquare className="w-2.5 h-2.5 text-amber-400" />
-                <span>{chatCollapsed ? 'Chat' : 'Tutup'}</span>
-              </button>
             </div>
-            <div className="flex items-center gap-1 flex-wrap">
+
+            {/* Daily attendance chips: always visible on desktop, hidden on mobile unless clock badge tapped */}
+            <div className={`hud-daily-row items-center gap-1 flex-wrap ${showAttendanceMobile ? 'is-open' : ''}`}>
               {dailyChecks.map((item) => (
                 <span
                   key={item.key}
-                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[8px] sm:text-[10px] font-bold leading-none ${
+                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[8.5px] sm:text-[10px] font-bold leading-none ${
                     item.done
                       ? 'bg-emerald-950/90 border-emerald-400/60 text-emerald-300'
                       : item.late
@@ -440,9 +501,12 @@ export function HudOverlays({
                 </span>
               ))}
             </div>
+
             {(inCheckInWindow || inCheckOutWindow) && (
               <div
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[9px] sm:text-[10px] font-bold max-w-[230px] truncate ${
+                className={`hud-daily-row items-center gap-1 px-2 py-0.5 rounded border text-[9px] sm:text-[10px] font-bold max-w-[230px] truncate ${
+                  showAttendanceMobile ? 'is-open' : ''
+                } ${
                   inCheckInLate
                     ? 'bg-red-950/92 border-red-400/75 text-red-200'
                     : 'bg-amber-950/92 border-amber-400/70 text-amber-200'
@@ -591,11 +655,57 @@ export function HudOverlays({
             )}
           </div>
 
-          {/* Top-Right: Compact Status Card + Mobile-Game Icon Bar */}
+          {/* Top-Right: Slim Mobile Pill + 3 Quick Buttons | Full Desktop Card & Bar */}
           <div className="pointer-events-auto flex flex-col items-end gap-1 min-w-0">
-            <div className="px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-slate-950/92 border border-white/20 shadow-lg text-right">
-              <div className="flex items-center justify-end gap-1 text-[9px] sm:text-xs text-slate-300">
-                <span className="font-semibold text-white truncate max-w-[88px] sm:max-w-[140px]">
+            {/* MOBILE slim single-pill status bar */}
+            <div className="hud-mobile-only hud-profile-slim items-center gap-2 shadow-lg max-w-[calc(100vw-118px)]">
+              <div className="min-w-0 flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={onOpenRoleSelector}
+                  style={{ color: agency.color }}
+                  className="text-[9.5px] font-extrabold truncate max-w-[74px] leading-none"
+                  title="Ganti jabatan"
+                >
+                  {agency.shortName}
+                </button>
+                <span aria-hidden="true" className="text-slate-600 text-[9px]">·</span>
+                <span className="font-mono tabular-nums text-[11px] font-extrabold text-amber-400 leading-none whitespace-nowrap">
+                  {formatRupiah(profile.cash)}
+                </span>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <Zap
+                  className={`w-2.5 h-2.5 ${
+                    profile.energy <= 0
+                      ? 'text-red-400 animate-pulse'
+                      : profile.energy < 25
+                        ? 'text-amber-400 animate-pulse'
+                        : 'text-emerald-400'
+                  }`}
+                />
+                <div className="w-8 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full transition-all ${
+                      profile.energy > 45
+                        ? 'bg-emerald-400'
+                        : profile.energy >= 25
+                          ? 'bg-amber-400'
+                          : 'bg-red-500 animate-pulse'
+                    }`}
+                    style={{ width: `${Math.max(profile.energy > 0 ? 5 : 0, Math.min(100, profile.energy))}%` }}
+                  />
+                </div>
+                <span className={`font-mono tabular-nums text-[9px] font-bold ${profile.energy < 25 ? 'text-amber-300' : 'text-slate-200'}`}>
+                  {Math.max(0, Math.round(profile.energy))}%
+                </span>
+              </div>
+            </div>
+
+            {/* DESKTOP full status card */}
+            <div className="hud-desktop-block px-3 py-1.5 rounded-xl bg-slate-950/92 border border-white/20 shadow-lg text-right">
+              <div className="flex items-center justify-end gap-1 text-xs text-slate-300">
+                <span className="font-semibold text-white truncate max-w-[140px]">
                   {profile.name}
                 </span>
                 <span aria-hidden="true" className="text-slate-600">·</span>
@@ -611,16 +721,24 @@ export function HudOverlays({
                 </button>
               </div>
               <div className="flex items-baseline justify-end gap-1.5">
-                <div className="font-mono tabular-nums text-[13px] sm:text-lg font-extrabold text-amber-400 leading-tight">
+                <div className="font-mono tabular-nums text-lg font-extrabold text-amber-400 leading-tight">
                   {formatRupiah(profile.cash)}
                 </div>
               </div>
-              <div className="flex items-center justify-end gap-1.5 text-[9px] sm:text-[10px] text-slate-300 font-mono tabular-nums">
+              <div className="flex items-center justify-end gap-1.5 text-[10px] text-slate-300 font-mono tabular-nums">
                 <span className="text-emerald-300 font-semibold">{rank.golongan}</span>
                 <span className="text-slate-600">·</span>
-                <span className="inline-flex items-center gap-0.5">
-                  <Zap className="w-2.5 h-2.5 text-yellow-400" />
-                  {profile.energy}%
+                <span className={`inline-flex items-center gap-0.5 ${profile.energy < 25 ? 'text-amber-300 font-bold' : ''}`}>
+                  <Zap
+                    className={`w-2.5 h-2.5 ${
+                      profile.energy <= 0
+                        ? 'text-red-400 animate-pulse'
+                        : profile.energy < 25
+                          ? 'text-amber-400 animate-pulse'
+                          : 'text-yellow-400'
+                    }`}
+                  />
+                  {Math.max(0, Math.round(profile.energy))}%
                 </span>
                 <span className="text-slate-600">·</span>
                 <span className="inline-flex items-center gap-0.5 text-amber-200/90" title="Gajian ASN otomatis setiap 3 hari kerja selesai">
@@ -638,40 +756,85 @@ export function HudOverlays({
                   className={`h-full transition-all ${
                     profile.energy > 45
                       ? 'bg-emerald-400'
-                      : profile.energy > 20
+                      : profile.energy >= 25
                         ? 'bg-amber-400'
-                        : 'bg-red-500'
+                        : 'bg-red-500 animate-pulse'
                   }`}
-                  style={{ width: `${Math.max(4, Math.min(100, profile.energy))}%` }}
+                  style={{ width: `${Math.max(profile.energy > 0 ? 3 : 0, Math.min(100, profile.energy))}%` }}
                 />
               </div>
             </div>
 
-            {/* Mobile-friendly action bar */}
-            <div className="flex items-center justify-end gap-1 flex-wrap">
+            {profile.energy < 25 && (
+              <div
+                className={`max-w-[230px] px-2 py-1 rounded-lg border shadow-md text-[9.5px] sm:text-[10px] leading-tight text-right flex items-center gap-1.5 ${
+                  profile.energy <= 0
+                    ? 'bg-red-950/92 border-red-400/75 text-red-100'
+                    : 'bg-amber-950/92 border-amber-400/70 text-amber-100'
+                }`}
+              >
+                <Zap className="w-3 h-3 shrink-0 text-amber-400 animate-pulse" />
+                <span>
+                  {profile.energy <= 0
+                    ? 'Kelelahan! Makan/istirahat dulu.'
+                    : 'Energi menipis! Beli minum/makan.'}
+                </span>
+              </div>
+            )}
+
+            {/* MOBILE quick bar: ONLY 3 buttons (Misi, Gelap, ☰ Menu) */}
+            <div className="hud-mobile-only hud-quick-actions items-center justify-end">
+              <button
+                type="button"
+                onClick={() => onOpenMissions('instansi')}
+                className="hud-quick-btn inline-flex items-center gap-1 bg-amber-500 active:bg-amber-400 text-slate-950 font-extrabold shadow shrink-0"
+              >
+                <Briefcase className="w-3 h-3" />
+                <span>Misi</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenMissions('kriminal')}
+                className="hud-quick-btn inline-flex items-center gap-1 bg-red-600 active:bg-red-500 text-white font-bold shadow shrink-0"
+              >
+                <Skull className="w-3 h-3" />
+                <span>Gelap</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMenuOpen(true)}
+                aria-label="Buka menu pengaturan"
+                className="hud-quick-btn inline-flex items-center justify-center bg-slate-950/92 active:bg-slate-800 text-slate-100 border border-white/25 shadow shrink-0"
+              >
+                <Menu className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* DESKTOP full action bar */}
+            <div className="hud-desktop-only items-center justify-end gap-1 flex-wrap">
               <button
                 type="button"
                 onClick={() => onOpenMissions('instansi')}
                 title="Misi Instansi & Kriminal"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500 active:bg-amber-400 text-slate-950 text-[10px] sm:text-[11px] font-extrabold shadow shrink-0"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500 active:bg-amber-400 text-slate-950 text-[11px] font-extrabold shadow shrink-0"
               >
-                <Briefcase className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                <Briefcase className="w-3.5 h-3.5" />
                 <span>Misi</span>
               </button>
               <button
                 type="button"
                 onClick={() => onOpenMissions('kriminal')}
                 title="Misi Gelap (Kriminal)"
-                className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded-lg bg-red-600 active:bg-red-500 text-white text-[10px] sm:text-[11px] font-bold shadow shrink-0"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-red-600 active:bg-red-500 text-white text-[11px] font-bold shadow shrink-0"
               >
-                <Skull className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                <span className="hidden sm:inline">Gelap</span>
+                <Skull className="w-3.5 h-3.5" />
+                <span>Gelap</span>
               </button>
               <button
                 type="button"
                 onClick={onOpenShopQuick}
                 title="Mall, Swalayan & Showroom Mobil"
-                className="p-1 sm:p-1.5 rounded-lg bg-slate-950/92 text-sky-300 border border-white/20 shrink-0"
+                className="p-1.5 rounded-lg bg-slate-950/92 text-sky-300 border border-white/20 shrink-0"
               >
                 <Store className="w-3.5 h-3.5" />
               </button>
@@ -679,7 +842,7 @@ export function HudOverlays({
                 type="button"
                 onClick={onOpenCareer}
                 title="Karier & Slip Gaji"
-                className="p-1 sm:p-1.5 rounded-lg bg-slate-950/92 text-emerald-300 border border-white/20 shrink-0"
+                className="p-1.5 rounded-lg bg-slate-950/92 text-emerald-300 border border-white/20 shrink-0"
               >
                 <Wallet className="w-3.5 h-3.5" />
               </button>
@@ -687,7 +850,7 @@ export function HudOverlays({
                 type="button"
                 onClick={onCycleCamera}
                 title="Ganti Sudut Kamera (C)"
-                className="hidden sm:inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-950/92 text-slate-200 border border-white/20 text-[10px] font-mono shrink-0"
+                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-950/92 text-slate-200 border border-white/20 text-[10px] font-mono shrink-0"
               >
                 <Camera className="w-3.5 h-3.5" />
                 <span>{CAMERA_LABELS[cameraMode]}</span>
@@ -696,7 +859,7 @@ export function HudOverlays({
                 type="button"
                 onClick={onCycleGraphicsQuality}
                 title="Kualitas Grafis: Low / Medium / High"
-                className={`inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 sm:py-1.5 rounded-lg bg-slate-950/92 border text-[10px] font-mono shrink-0 ${
+                className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-950/92 border text-[10px] font-mono shrink-0 ${
                   graphicsQuality === 'low'
                     ? 'text-emerald-300 border-emerald-400/40'
                     : graphicsQuality === 'medium'
@@ -705,13 +868,13 @@ export function HudOverlays({
                 }`}
               >
                 <Gauge className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{QUALITY_LABELS[graphicsQuality]}</span>
+                <span>{QUALITY_LABELS[graphicsQuality]}</span>
               </button>
               <button
                 type="button"
                 onClick={onOpenLeaderboard}
                 title="Papan Skor (Tab)"
-                className="p-1 sm:p-1.5 rounded-lg bg-slate-950/92 text-amber-400 border border-white/20 shrink-0"
+                className="p-1.5 rounded-lg bg-slate-950/92 text-amber-400 border border-white/20 shrink-0"
               >
                 <Trophy className="w-3.5 h-3.5" />
               </button>
@@ -719,7 +882,7 @@ export function HudOverlays({
                 type="button"
                 onClick={onOpenEditCharacter}
                 title="Profil Karakter"
-                className="p-1 sm:p-1.5 rounded-lg bg-slate-950/92 text-slate-200 border border-white/20 shrink-0"
+                className="p-1.5 rounded-lg bg-slate-950/92 text-slate-200 border border-white/20 shrink-0"
               >
                 <UserCog className="w-3.5 h-3.5" />
               </button>
@@ -727,7 +890,7 @@ export function HudOverlays({
                 type="button"
                 onClick={onToggleMute}
                 title={muted ? 'Aktifkan Suara' : 'Matikan Suara'}
-                className="p-1 sm:p-1.5 rounded-lg bg-slate-950/92 text-slate-200 border border-white/20 shrink-0"
+                className="p-1.5 rounded-lg bg-slate-950/92 text-slate-200 border border-white/20 shrink-0"
               >
                 {muted ? <VolumeX className="w-3.5 h-3.5 text-slate-400" /> : <Volume2 className="w-3.5 h-3.5" />}
               </button>
@@ -735,7 +898,7 @@ export function HudOverlays({
                 type="button"
                 onClick={onSignOut}
                 title="Keluar Akun"
-                className="p-1 sm:p-1.5 rounded-lg bg-slate-950/92 text-red-300 border border-white/20 shrink-0"
+                className="p-1.5 rounded-lg bg-slate-950/92 text-red-300 border border-white/20 shrink-0"
               >
                 <LogOut className="w-3.5 h-3.5" />
               </button>
@@ -828,18 +991,42 @@ export function HudOverlays({
         </div>
       </div>
 
-      {/* === FLOATING MOBILE CHAT DRAWER (only when expanded on phone) === */}
-      {!chatCollapsed && (
-        <div className="pointer-events-auto sm:hidden mx-auto w-full max-w-sm rounded-xl bg-slate-950/95 border border-white/20 overflow-hidden shadow-2xl">
-          <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/10 text-[11px] font-bold text-amber-300">
-            <span>Chat Kota Indramayu</span>
-            <button type="button" onClick={() => setChatCollapsed(true)} className="text-slate-300">
-              <ChevronDown className="w-4 h-4" />
+      {/* === MOBILE COLLAPSIBLE CHAT KOTA (FAB + DRAWER, <= 900px) === */}
+      {chatCollapsed ? (
+        <button
+          type="button"
+          onClick={toggleChat}
+          aria-label="Buka Chat Kota"
+          className="hud-chat-fab pointer-events-auto text-amber-400 shadow-xl active:scale-95 transition-transform"
+        >
+          <MessageSquare className="w-4 h-4" />
+          {hasUnreadChat && (
+            <span
+              className={`absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full border border-slate-950 ${
+                hasUnreadEvent ? 'bg-red-500 animate-pulse' : 'bg-amber-400'
+              }`}
+            />
+          )}
+        </button>
+      ) : (
+        <div className="hud-chat-drawer pointer-events-auto shadow-2xl">
+          <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/10 text-[11px] font-bold text-amber-300 shrink-0">
+            <span className="inline-flex items-center gap-1.5">
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>Chat Kota Indramayu</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setChatCollapsed(true)}
+              aria-label="Tutup Chat Kota"
+              className="p-0.5 rounded hover:bg-white/10 text-slate-300 hover:text-white"
+            >
+              <X className="w-4 h-4" />
             </button>
           </div>
           <div
-            ref={chatListRef}
-            className="chat-scroll max-h-[110px] overflow-y-auto px-3 py-1.5 space-y-1 text-[11px]"
+            ref={mobileChatListRef}
+            className="chat-scroll flex-1 min-h-0 max-h-[125px] overflow-y-auto px-3 py-1.5 space-y-1 text-[11px]"
           >
             {chatMessages.length === 0 ? (
               <div className="text-slate-500 italic">Belum ada obrolan.</div>
@@ -862,9 +1049,9 @@ export function HudOverlays({
               ))
             )}
           </div>
-          <form onSubmit={submitChat} className="flex items-center border-t border-white/10 bg-slate-900">
+          <form onSubmit={submitChat} className="flex items-center border-t border-white/10 bg-slate-900 shrink-0">
             <input
-              ref={chatInputRef}
+              ref={mobileChatInputRef}
               type="text"
               maxLength={CHAT_MAX_LENGTH}
               value={chatText}
@@ -881,22 +1068,179 @@ export function HudOverlays({
         </div>
       )}
 
+      {/* === UNIFIED MOBILE MENU DRAWER (☰, <= 900px) === */}
+      {menuOpen && (
+        <div
+          className="hud-menu-overlay pointer-events-auto"
+          onClick={() => setMenuOpen(false)}
+        >
+          <div
+            className="hud-menu-drawer shadow-2xl p-3 flex flex-col gap-2.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-white/10 pb-2">
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-white truncate">{profile.name}</div>
+                <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-300 mt-0.5">
+                  <span className="text-emerald-300 font-semibold">{rank.golongan}</span>
+                  <span>·</span>
+                  <span className="text-amber-300">Hari {workdaysCompleted}/3</span>
+                  <span>·</span>
+                  <span className="inline-flex items-center gap-0.5 text-sky-300">
+                    <Users className="w-2.5 h-2.5" />
+                    {onlineCount}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMenuOpen(false)}
+                aria-label="Tutup menu"
+                className="p-1 rounded-lg bg-slate-800 text-slate-200 hover:text-white shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {onOpenRoleSelector && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenRoleSelector();
+                }}
+                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/10 text-left text-xs"
+              >
+                <span className="text-slate-300">Jabatan</span>
+                <span style={{ color: agency.color }} className="font-bold truncate max-w-[145px]">
+                  {agency.shortName}{activeRoleTitle ? ` · ${activeRoleTitle}` : ''}
+                </span>
+              </button>
+            )}
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenShopQuick();
+                }}
+                className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-semibold text-sky-300"
+              >
+                <Store className="w-3.5 h-3.5 shrink-0" />
+                <span>Toko</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenCareer();
+                }}
+                className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-semibold text-emerald-300"
+              >
+                <Wallet className="w-3.5 h-3.5 shrink-0" />
+                <span>Karier</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onCycleGraphicsQuality();
+                }}
+                className={`flex items-center justify-between px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border text-xs font-semibold ${
+                  graphicsQuality === 'low'
+                    ? 'text-emerald-300 border-emerald-400/35'
+                    : graphicsQuality === 'medium'
+                      ? 'text-amber-300 border-amber-400/35'
+                      : 'text-sky-300 border-sky-400/35'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Gauge className="w-3.5 h-3.5 shrink-0" />
+                  <span>Grafis</span>
+                </span>
+                <span className="font-mono text-[10px]">{QUALITY_LABELS[graphicsQuality]}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onCycleCamera}
+                className="flex items-center justify-between px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-semibold text-slate-200"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Camera className="w-3.5 h-3.5 shrink-0" />
+                  <span>Kamera</span>
+                </span>
+                <span className="font-mono text-[10px] text-amber-300">{CAMERA_LABELS[cameraMode]}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenLeaderboard();
+                }}
+                className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-semibold text-amber-300"
+              >
+                <Trophy className="w-3.5 h-3.5 shrink-0" />
+                <span>Papan Skor</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenEditCharacter();
+                }}
+                className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-semibold text-slate-200"
+              >
+                <UserCog className="w-3.5 h-3.5 shrink-0" />
+                <span>Profil</span>
+              </button>
+              <button
+                type="button"
+                onClick={onToggleMute}
+                className="flex items-center justify-between px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-semibold text-slate-200"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  {muted ? <VolumeX className="w-3.5 h-3.5 text-slate-400" /> : <Volume2 className="w-3.5 h-3.5" />}
+                  <span>Suara</span>
+                </span>
+                <span className="text-[10px] text-slate-400">{muted ? 'Off' : 'On'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onSignOut();
+                }}
+                className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-red-950/75 hover:bg-red-900/80 border border-red-400/35 text-xs font-semibold text-red-200"
+              >
+                <LogOut className="w-3.5 h-3.5 shrink-0" />
+                <span>Keluar</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* === BOTTOM CONTROLS === */}
       <div className="flex items-end justify-between gap-2">
         {/* DESKTOP Bottom-Left Chat */}
         <div
-          className={`pointer-events-auto hidden sm:block rounded-xl bg-slate-950/92 border border-white/15 overflow-hidden shadow-xl transition-all ${
+          className={`pointer-events-auto hud-desktop-block rounded-xl bg-slate-950/92 border border-white/15 overflow-hidden shadow-xl transition-all ${
             chatCollapsed ? 'w-auto' : 'w-[300px] lg:w-[330px]'
           }`}
         >
           <button
             type="button"
-            onClick={() => setChatCollapsed((v) => !v)}
+            onClick={toggleChat}
             className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-white/5 border-b border-white/10"
           >
             <span className="inline-flex items-center gap-1.5">
               <MessageSquare className="w-3.5 h-3.5 text-amber-400" />
               <span>Chat Kota</span>
+              {chatCollapsed && hasUnreadChat && (
+                <span
+                  className={`w-2 h-2 rounded-full ${hasUnreadEvent ? 'bg-red-500 animate-pulse' : 'bg-amber-400'}`}
+                />
+              )}
             </span>
             {chatCollapsed ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
@@ -904,7 +1248,7 @@ export function HudOverlays({
           {!chatCollapsed && (
             <>
               <div
-                ref={chatListRef}
+                ref={desktopChatListRef}
                 className="chat-scroll max-h-[135px] overflow-y-auto px-3 py-2 space-y-1 text-xs"
               >
                 {chatMessages.length === 0 ? (
@@ -931,7 +1275,7 @@ export function HudOverlays({
 
               <form onSubmit={submitChat} className="flex items-center border-t border-white/10 bg-slate-900">
                 <input
-                  ref={chatInputRef}
+                  ref={desktopChatInputRef}
                   type="text"
                   maxLength={CHAT_MAX_LENGTH}
                   value={chatText}
@@ -954,7 +1298,7 @@ export function HudOverlays({
         </div>
 
         {/* MOBILE Bottom-Left: Authentic Virtual Thumbstick */}
-        <div className="pointer-events-auto sm:hidden flex items-end pb-1 pl-0.5">
+        <div className="pointer-events-auto hud-mobile-only items-end pb-1 pl-0.5">
           <div
             ref={joyRef}
             onPointerDown={(e) => {
@@ -968,11 +1312,11 @@ export function HudOverlays({
             }}
             onPointerUp={resetJoystick}
             onPointerCancel={resetJoystick}
-            className="relative w-[108px] h-[108px] rounded-full bg-slate-950/65 border-2 border-white/30 flex items-center justify-center touch-none shadow-2xl"
+            className="hud-thumbstick relative w-[108px] h-[108px] rounded-full bg-slate-950/65 border-2 border-white/30 flex items-center justify-center touch-none shadow-2xl"
           >
-            <div className="w-16 h-16 rounded-full border border-white/12 pointer-events-none" />
+            <div className="hud-thumbstick-ring w-16 h-16 rounded-full border border-white/12 pointer-events-none" />
             <div
-              className="absolute w-11 h-11 rounded-full bg-amber-400/90 border-2 border-amber-200 shadow-lg pointer-events-none"
+              className="hud-thumbstick-knob absolute w-11 h-11 rounded-full bg-amber-400/90 border-2 border-amber-200 shadow-lg pointer-events-none"
               style={{
                 transform: `translate3d(${knobOffset.x}px, ${knobOffset.y}px, 0)`,
               }}
@@ -982,7 +1326,7 @@ export function HudOverlays({
 
         {/* Center separated interaction prompts (desktop): [E] Masuk/Keluar, [F] Bicara/Beli/Absen, [R] Mencuri */}
         {activeHints.length > 0 && (
-          <div className="pointer-events-auto hidden sm:flex flex-wrap items-center justify-center gap-2">
+          <div className="pointer-events-auto hud-desktop-only flex-wrap items-center justify-center gap-2">
             {activeHints.map((hint) => (
               <button
                 key={`${hint.key}:${hint.kind}`}
@@ -1028,7 +1372,7 @@ export function HudOverlays({
           )}
 
           {/* MOBILE Right-Thumb Action Buttons (GAS / REM / LARI / E / H / C) */}
-          <div className="flex sm:hidden flex-col items-end gap-1.5 pb-1 pr-0.5">
+          <div className="hud-mobile-only flex-col items-end gap-1.5 pb-1 pr-0.5">
             {activeHints.map((hint) => (
               <button
                 key={`m:${hint.key}:${hint.kind}`}
@@ -1125,7 +1469,7 @@ export function HudOverlays({
           </div>
 
           {/* Desktop subtle controls hint */}
-          <div className="hidden md:flex items-center gap-2 text-[11px] text-slate-300 px-2.5 py-1 rounded bg-slate-950/85 border border-white/10">
+          <div className="hud-desktop-only items-center gap-2 text-[11px] text-slate-300 px-2.5 py-1 rounded bg-slate-950/85 border border-white/10">
             <span>WASD Gerak</span>
             <span aria-hidden="true">·</span>
             <span>Shift Lari</span>

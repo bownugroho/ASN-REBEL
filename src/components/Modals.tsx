@@ -1371,8 +1371,86 @@ export function FullMapModal({
               {PARKING_LOTS.map((pk) => (
                 <rect key={pk.id} x={pk.x} y={pk.y} width={pk.w} height={pk.h} fill="#242e3d" />
               ))}
-              <circle cx={BUNDERAN_MANGGA.x} cy={BUNDERAN_MANGGA.y} r={BUNDERAN_MANGGA.outerR} fill="#2c3543" stroke="#e2e8f0" strokeOpacity={0.5} strokeWidth={12} />
-              <circle cx={BUNDERAN_MANGGA.x} cy={BUNDERAN_MANGGA.y} r={BUNDERAN_MANGGA.innerR} fill="#f59e0b" />
+              {/* Bundaran Mangga (1:1 hollow ring, dashed divider, 4 diagonal curb arcs, 4 crosswalks, green island & mango monument) */}
+              {(() => {
+                const bx = BUNDERAN_MANGGA.x;
+                const by = BUNDERAN_MANGGA.y;
+                const oR = BUNDERAN_MANGGA.outerR;
+                const iR = BUNDERAN_MANGGA.innerR;
+                const mR = (oR + iR) * 0.5;
+                const curbArcs: Array<[number, number]> = [
+                  [0.48, 1.09],
+                  [2.05, 2.66],
+                  [-2.66, -2.05],
+                  [-1.09, -0.48],
+                ];
+                return (
+                  <g>
+                    <circle cx={bx} cy={by} r={oR} fill="#2c3543" />
+                    <circle
+                      cx={bx}
+                      cy={by}
+                      r={mR}
+                      fill="none"
+                      stroke="rgba(248,250,252,0.72)"
+                      strokeWidth={4}
+                      strokeDasharray="18 14"
+                    />
+                    {curbArcs.map(([a0, a1], idx) => {
+                      const x0 = bx + Math.cos(a0) * (oR + 4);
+                      const y0 = by + Math.sin(a0) * (oR + 4);
+                      const x1 = bx + Math.cos(a1) * (oR + 4);
+                      const y1 = by + Math.sin(a1) * (oR + 4);
+                      return (
+                        <path
+                          key={idx}
+                          d={`M ${x0} ${y0} A ${oR + 4} ${oR + 4} 0 0 1 ${x1} ${y1}`}
+                          fill="none"
+                          stroke="#e2e8f0"
+                          strokeOpacity={0.75}
+                          strokeWidth={10}
+                          strokeLinecap="round"
+                        />
+                      );
+                    })}
+                    {/* 4 symmetric exit crosswalk bars */}
+                    <line x1={bx - 36} y1={by + oR + 10} x2={bx + 36} y2={by + oR + 10} stroke="#f8fafc" strokeOpacity={0.8} strokeWidth={8} strokeDasharray="8 6" />
+                    <line x1={bx - 36} y1={by - oR - 10} x2={bx + 36} y2={by - oR - 10} stroke="#f8fafc" strokeOpacity={0.8} strokeWidth={8} strokeDasharray="8 6" />
+                    <line x1={bx + oR + 10} y1={by - 36} x2={bx + oR + 10} y2={by + 36} stroke="#f8fafc" strokeOpacity={0.8} strokeWidth={8} strokeDasharray="8 6" />
+                    <line x1={bx - oR - 10} y1={by - 36} x2={bx - oR - 10} y2={by + 36} stroke="#f8fafc" strokeOpacity={0.8} strokeWidth={8} strokeDasharray="8 6" />
+                    <circle cx={bx} cy={by} r={iR} fill="#2d6a4f" stroke="#f8fafc" strokeWidth={6} />
+                    <circle cx={bx} cy={by} r={iR * 0.42} fill="#f59e0b" />
+                  </g>
+                );
+              })()}
+              {/* Alun-Alun Monumen Bambu Runcing emblem */}
+              <g transform="translate(1468, 1374)">
+                <circle cx={0} cy={0} r={26} fill="#d6d3d1" stroke="#475569" strokeWidth={4} />
+                <polygon points="0,-24 -7,10 7,10" fill="#f8fafc" />
+                <polygon points="-11,-14 -16,10 -6,10" fill="#ef4444" />
+                <polygon points="11,-14 6,10 16,10" fill="#ef4444" />
+              </g>
+              {/* Subtle main road corridor labels */}
+              {[
+                { x: 600, y: 1858, text: 'Jl. Soekarno-Hatta' },
+                { x: 1020, y: 1212, text: 'Jl. Jend. Sudirman' },
+                { x: 1520, y: 1858, text: 'Jl. Olahraga' },
+                { x: 1540, y: 1212, text: 'Jl. Mayjen Sutoyo' },
+              ].map((rl) => (
+                <text
+                  key={rl.text}
+                  x={rl.x}
+                  y={rl.y}
+                  fill="rgba(241,245,249,0.72)"
+                  fontSize={22}
+                  fontWeight={700}
+                  textAnchor="middle"
+                  fontFamily="Plus Jakarta Sans, sans-serif"
+                  letterSpacing={0.6}
+                >
+                  {rl.text}
+                </text>
+              ))}
 
               {BUILDINGS.map((b) => (
                 <rect

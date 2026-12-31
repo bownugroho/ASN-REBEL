@@ -56,6 +56,7 @@ import {
   getRoleById,
   HIDDEN_SPA_INFO,
   HOSPITAL_SERVICES,
+  KARAOKE_ROOMS,
   KARAOKE_SERVICES,
   NPC_PROPERTY_BUYERS,
   type OwnedPropertyRecord,
@@ -97,7 +98,9 @@ import {
   VehicleAccessModal,
 } from './components/Modals';
 import { MallVendorModal } from './components/MallVendorModal';
+import { MallFloor2Modal, type Floor2OfferItem } from './components/MallFloor2Modal';
 import type { MallVendorDef } from './game/mallInterior';
+import type { MallF2ZoneDef } from './game/mallFloor2Interior';
 import type { MppCounterDef } from './game/mppInterior';
 import type { OfficeCoworkerDef, WorkplaceInteriorId } from './game/officeInterior';
 import {
@@ -116,6 +119,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import {
   HiddenVenueModal,
   HospitalModal,
+  type KaraokeBookingPayload,
   KaraokeModal,
   MasjidActionBanner,
   PropertyModal,
@@ -161,6 +165,8 @@ function AsnRebelApp() {
   const [modal, setModal] = useState<ActiveModal>(null);
   const [activeShopId, setActiveShopId] = useState<ShopId>('mall');
   const [activeMallVendor, setActiveMallVendor] = useState<MallVendorDef | null>(null);
+  const [activeMallF2Zone, setActiveMallF2Zone] = useState<MallF2ZoneDef | null>(null);
+  const [cinemaMovieTitle, setCinemaMovieTitle] = useState<string | null>(null);
   const [activeMppCounter, setActiveMppCounter] = useState<MppCounterDef | null>(null);
   const [attendanceWorkplaceId, setAttendanceWorkplaceId] = useState<WorkplaceInteriorId | null>(null);
   const [activeCoworker, setActiveCoworker] = useState<OfficeCoworkerDef | null>(null);
@@ -247,6 +253,9 @@ function AsnRebelApp() {
   const apelAttendedRef = useRef(false);
   const lastEventKindRef = useRef<WorldEventState['kind']>('normal');
   const daySecondsRef = useRef(0);
+  const lastClockTsRef = useRef(0);
+  const lastClockFormattedRef = useRef('');
+  const lastEventTickTsRef = useRef(0);
   const dailyStateRef = useRef(dailyState);
   dailyStateRef.current = dailyState;
   const gameClock = getGameClock(daySeconds);
@@ -1110,25 +1119,40 @@ function AsnRebelApp() {
     [shopBusy, showToast]
   );
 
-  const handleKaraokeSing = useCallback(
-    async (karaokeId: string) => {
+  const handleKaraokeBook = useCallback(
+    async (karaokeId: string, booking: KaraokeBookingPayload) => {
       const cur = profileRef.current;
       const kar = KARAOKE_SERVICES[karaokeId];
-      if (!cur || !kar || cur.cash < kar.fee || shopBusy) return;
+      if (!cur || !kar || cur.cash < booking.totalCost || shopBusy) return;
+      const roomDef = KARAOKE_ROOMS.find((r) => r.id === booking.roomId);
       setShopBusy(true);
       try {
         const updated = await saveShopPurchase({
           current: cur,
-          cost: kar.fee,
-          energyGain: kar.energyRestore,
-          rebelGain: kar.rebelGain,
+          cost: booking.totalCost,
+          energyGain: booking.energyRestore,
+          rebelGain: booking.rebelGain,
         });
         setProfile(updated);
+        engineRef.current?.syncEnergy(updated.energy);
+        engineRef.current?.applyKaraokeBooking({
+          roomId: booking.roomId,
+          drinks: booking.drinks,
+          withLc: booking.withLc,
+        });
         setActiveKaraokeId(null);
         gameAudio.playMissionComplete();
-        showToast(`Seru banget di ${kar.name}! Energi +${kar.energyRestore}% · Rebel +${kar.rebelGain}.`);
+        const extra = [
+          booking.drinks.length > 0 ? `${booking.drinks.length} paket minum/snack di meja` : '',
+          booking.withLc ? 'ditemani LC' : '',
+        ]
+          .filter(Boolean)
+          .join(' & ');
+        showToast(
+          `${roomDef?.name || 'Room'} siap di ${kar.name}${extra ? ` (${extra})` : ''}! Tagihan ${formatRupiah(booking.totalCost)} · Energi +${booking.energyRestore}%.`
+        );
       } catch {
-        showToast('Gagal memproses sesi karaoke.');
+        showToast('Gagal memproses booking karaoke.');
       } finally {
         setShopBusy(false);
       }
@@ -1308,6 +1332,29 @@ function AsnRebelApp() {
           }, 220);
         }, 220);
       },
+      onMallFloorTransition: (toFloor) => {
+        if (mallTransitioningRef.current) return;
+        mallTransitioningRef.current = true;
+        setActiveMallVendor(null);
+        setActiveMallF2Zone(null);
+        setMallFading(true);
+        window.setTimeout(() => {
+          if (toFloor === 2) {
+            engineRef.current?.enterMallF2();
+            showToast('Lantai 2: Cinema XXI · Gramedia · Matahari · Foodcourt!');
+          } else {
+            engineRef.current?.exitMallF2ToGround();
+            showToast('Kembali ke Lantai 1 Mall Indramayu.');
+          }
+          window.setTimeout(() => {
+            setMallFading(false);
+            mallTransitioningRef.current = false;
+          }, 220);
+        }, 220);
+      },
+      onOpenMallF2Zone: (zone) => {
+        setActiveMallF2Zone(zone);
+      },
       onOpenMppCounter: (counter) => {
         setActiveMppCounter(counter);
       },
@@ -1412,7 +1459,37 @@ function AsnRebelApp() {
       onOpenProperty: (id) => setActivePropertyId(id),
       onOpenHospital: (id) => setActiveHospitalId(id),
       onOpenKaraoke: (id) => setActiveKaraokeId(id),
+      onKaraokeTransition: (entering, karaokeId, name) => {
+        if (mallTransitioningRef.current) return;
+        mallTransitioningRef.current = true;
+        setMallFading(true);
+        window.setTimeout(() => {
+          if (entering) {
+            engineRef.current?.enterKaraoke(karaokeId || 'b_kar_achils', name || 'Karaoke Indramayu');
+            showToast(`Masuk ${name || 'Karaoke'}: [F] di Resepsionis untuk pesan Room/Minuman/LC · [E] Keluar.`);
+          } else {
+            engineRef.current?.exitKaraoke();
+            showToast('Keluar dari karaoke. Sampai jumpa lagi!');
+          }
+          window.setTimeout(() => {
+            setMallFading(false);
+            mallTransitioningRef.current = false;
+          }, 200);
+        }, 200);
+      },
+      onKaraokeSing: (roomId) => {
+        gameAudio.playMissionComplete();
+        const label =
+          roomId === 'vip' ? 'Room VIP Lounge' : roomId === 'medium' ? 'Room Medium' : 'Room Reguler';
+        showToast(`♪ Mantap! Asyik nyanyi & joget santai di ${label}! ♪`);
+      },
       onOpenHiddenVenue: () => setShowHiddenVenue(true),
+      onEnergyChange: (energy) => {
+        setProfile((prev) => {
+          if (!prev || prev.energy === energy) return prev;
+          return { ...prev, energy };
+        });
+      },
       });
     } catch (err) {
       console.error('Failed to initialize 3D engine:', err);
@@ -1474,6 +1551,8 @@ function AsnRebelApp() {
       Boolean(
         modal ||
           activeMallVendor ||
+          activeMallF2Zone ||
+          cinemaMovieTitle ||
           activeMppCounter ||
           attendanceWorkplaceId ||
           activeCoworker ||
@@ -1501,6 +1580,8 @@ function AsnRebelApp() {
   }, [
     modal,
     activeMallVendor,
+    activeMallF2Zone,
+    cinemaMovieTitle,
     activeMppCounter,
     attendanceWorkplaceId,
     activeCoworker,
@@ -1570,15 +1651,28 @@ function AsnRebelApp() {
         .catch(() => {});
     };
 
-    const interval = window.setInterval(() => {
-      setEventTick((t) => t + 1);
+    lastClockTsRef.current = performance.now();
+    lastEventTickTsRef.current = lastClockTsRef.current;
 
-      // Advance day/night clock smoothly
-      daySecondsRef.current += 1;
+    const interval = window.setInterval(() => {
+      const now = performance.now();
+      const dt = Math.min(5, Math.max(0, (now - lastClockTsRef.current) / 1000));
+      lastClockTsRef.current = now;
+
+      if (now - lastEventTickTsRef.current >= 1000) {
+        lastEventTickTsRef.current = now;
+        setEventTick((t) => t + 1);
+      }
+
+      // Advance day/night clock smoothly using deltaTime (900s real time = 24h in-game day)
+      daySecondsRef.current += dt;
       const nextSec = daySecondsRef.current;
-      setDaySeconds(nextSec);
       const clock = getGameClock(nextSec);
       engineRef.current?.setTimeOfDay(clock.hourFloat);
+      if (clock.formatted !== lastClockFormattedRef.current) {
+        lastClockFormattedRef.current = clock.formatted;
+        setDaySeconds(nextSec);
+      }
 
       const ds = dailyStateRef.current;
 
@@ -1663,7 +1757,7 @@ function AsnRebelApp() {
       }
 
       // Salary payout now triggers automatically on completing 3 full in-game workdays (in handleAttendance)
-    }, 1000);
+    }, 250);
     return () => clearInterval(interval);
   }, [phase, showToast]);
 
@@ -1855,6 +1949,49 @@ function AsnRebelApp() {
       showToast(`Berhasil membeli ${item.name}!`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Pembelian gagal.');
+    } finally {
+      setShopBusy(false);
+    }
+  };
+
+  const handleBuyFloor2Offer = async (offer: Floor2OfferItem) => {
+    if (!profile || shopBusy) return;
+    setShopBusy(true);
+    try {
+      let updated = await saveShopPurchase({
+        current: profile,
+        cost: offer.price,
+        energyGain: offer.energyGain,
+        rebelGain: offer.rebelGain,
+        addItemId: offer.xpGain ? offer.id : undefined,
+      });
+      if (offer.xpGain && offer.xpGain > 0) {
+        updated = await saveMissionReward({
+          current: updated,
+          rewardCash: 0,
+          rewardXp: offer.xpGain,
+          rewardRebel: 0,
+          energyCost: 0,
+        });
+      }
+      setProfile(updated);
+      gameAudio.playMissionComplete();
+      if (offer.triggersMovie) {
+        setActiveMallF2Zone(null);
+        setCinemaMovieTitle(offer.movieTitle || 'Tayangan Spesial XXI');
+        window.setTimeout(() => {
+          setCinemaMovieTitle(null);
+          showToast(`Film selesai! Energi +${offer.energyGain || 0}% · Morale meningkat.`);
+        }, 3200);
+      } else {
+        showToast(
+          offer.xpGain
+            ? `Membeli ${offer.name}! (+${offer.xpGain} XP)`
+            : `Berhasil membeli ${offer.name}!`
+        );
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Transaksi gagal.');
     } finally {
       setShopBusy(false);
     }
@@ -2301,6 +2438,32 @@ function AsnRebelApp() {
         />
       )}
 
+      {activeMallF2Zone && (
+        <MallFloor2Modal
+          zone={activeMallF2Zone}
+          profile={profile}
+          busy={shopBusy}
+          onBuyOffer={handleBuyFloor2Offer}
+          onBuyShopItem={handleBuyShopItem}
+          onEquipOutfit={handleEquipOutfit}
+          onClose={() => setActiveMallF2Zone(null)}
+        />
+      )}
+
+      {cinemaMovieTitle && (
+        <div className="fixed inset-0 z-[70] flex flex-col items-center justify-center bg-slate-950/95 text-center px-6">
+          <div className="text-[11px] font-bold uppercase tracking-[0.28em] text-amber-400">
+            Cinema XXI · Mall Indramayu
+          </div>
+          <h2 className="mt-3 text-2xl sm:text-3xl font-serif font-bold text-white">
+            {cinemaMovieTitle}
+          </h2>
+          <p className="mt-2 text-sm text-slate-300 max-w-md">
+            Menikmati film di studio ber-AC sambil ngemil popcorn hangat... Energi & semangat pulih!
+          </p>
+        </div>
+      )}
+
       {activeMppCounter && (
         <MppCounterModal
           counter={activeMppCounter}
@@ -2584,7 +2747,7 @@ function AsnRebelApp() {
           venue={KARAOKE_SERVICES[activeKaraokeId]}
           playerCash={profile.cash}
           busy={shopBusy}
-          onSing={() => handleKaraokeSing(activeKaraokeId)}
+          onBook={(payload) => handleKaraokeBook(activeKaraokeId, payload)}
           onClose={() => setActiveKaraokeId(null)}
         />
       )}

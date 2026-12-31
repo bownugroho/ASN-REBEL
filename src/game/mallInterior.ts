@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { resolveAppearance, type UniformStyle } from '../shared/types';
 import { createCharacterLabelSprite, createLowPolyCharacterRig, type LowPolyCharacterRig } from './characterRig3d';
+import { createEscalatorPair } from './escalatorBuilder';
 
 export type MallBoothId = 'fashion' | 'elektronik' | 'foodcourt' | 'minimarket';
 
@@ -30,6 +31,7 @@ export const MALL_INTERIOR_ORIGIN = new THREE.Vector3(0, -64, 0);
 export const MALL_HALF_W = 14.5;
 export const MALL_HALF_D = 11.0;
 export const MALL_EXIT_POS = { x: 0, z: 9.8 };
+export const MALL_ESCALATOR_UP_POS = { x: 0, z: -8.6 };
 export const MALL_SPAWN_POS = { x: 0, z: 5.5, angle: -Math.PI / 2 }; // faces -Z (into atrium)
 
 export const MALL_VENDORS: MallVendorDef[] = [
@@ -125,6 +127,7 @@ export interface MallInteriorSystem {
   canWalkTo: (x: number, z: number, radius?: number) => boolean;
   findNearestVendor: (x: number, z: number, maxDist?: number) => MallVendorDef | null;
   isNearExit: (x: number, z: number, maxDist?: number) => boolean;
+  isNearEscalatorUp: (x: number, z: number, maxDist?: number) => boolean;
   dispose: () => void;
 }
 
@@ -465,6 +468,30 @@ export function createMallInterior(
   exitMat.position.set(MALL_EXIT_POS.x, 0.04, MALL_EXIT_POS.z - 0.2);
   group.add(exitDoorFrame, exitGlass, exitSign, exitMat);
 
+  // Side-by-side Escalator Pair up to 2nd Floor (Left = GREEN UP ▲, Right = RED DOWN ▼)
+  const escalatorPair = createEscalatorPair({
+    x: MALL_ESCALATOR_UP_POS.x,
+    z: MALL_ESCALATOR_UP_POS.z + 1.4,
+    mode: 'from_bottom',
+    slopeLength: 5.2,
+    slopeAngleRad: 0.5,
+  });
+  group.add(escalatorPair.group);
+
+  const escMat = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(3.8, 1.35)),
+    trackMat(new THREE.MeshBasicMaterial({ color: '#22c55e', transparent: true, opacity: 0.24, depthWrite: false }))
+  );
+  escMat.rotation.x = -Math.PI / 2;
+  escMat.position.set(MALL_ESCALATOR_UP_POS.x, 0.04, MALL_ESCALATOR_UP_POS.z + 2.45);
+  const escSignTex = trackTex(createSignTexture('ESKALATOR LANTAI 2', 'Kiri ▲ NAIK  |  Kanan ▼ TURUN  ·  Tekan [E]', '#22c55e'));
+  const escSign = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(6.6, 1.15)),
+    trackMat(new THREE.MeshBasicMaterial({ map: escSignTex }))
+  );
+  escSign.position.set(MALL_ESCALATOR_UP_POS.x, 3.65, MALL_ESCALATOR_UP_POS.z - 2.3);
+  group.add(escMat, escSign);
+
   // Build 4 Tenant Booths + Live Animated Vendor NPCs
   const vendorRigs: Array<{ def: MallVendorDef; rig: LowPolyCharacterRig; phase: number; lastWaveAt: number }> = [];
   const shelfGeo = trackGeo(new THREE.BoxGeometry(0.6, 2.2, 5.2));
@@ -593,12 +620,17 @@ export function createMallInterior(
     return Math.hypot(x - MALL_EXIT_POS.x, z - MALL_EXIT_POS.z) < maxDist;
   };
 
+  const isNearEscalatorUp = (x: number, z: number, maxDist = 3.8): boolean => {
+    return Math.hypot(x - MALL_ESCALATOR_UP_POS.x, z - (MALL_ESCALATOR_UP_POS.z + 2.3)) < maxDist;
+  };
+
   let acc = 0;
 
   return {
     group,
     update: (dt: number, playerLocalX: number, playerLocalZ: number) => {
       acc += dt;
+      escalatorPair.update(dt);
       for (const vr of vendorRigs) {
         vr.rig.animator?.updateLocomotion(dt, 0, 0, false);
         // Subtle friendly look-at when player walks close to booth
@@ -620,7 +652,9 @@ export function createMallInterior(
     canWalkTo,
     findNearestVendor,
     isNearExit,
+    isNearEscalatorUp,
     dispose: () => {
+      escalatorPair.dispose();
       for (const vr of vendorRigs) {
         vr.rig.animator?.dispose();
       }

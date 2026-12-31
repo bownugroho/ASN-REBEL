@@ -1690,23 +1690,36 @@ export function createLowPolyCharacterRig(
   head.castShadow = castShadow;
   headJoint.add(head);
 
-  // Sculpted smooth tucked ears
+  const wearingHijab = isFemale && appearance.hijab && !isPolice;
+
+  // Sculpted smooth tucked ears (hidden under hijab wrap so they never poke through)
   const earGeo = new THREE.SphereGeometry(0.055, 8, 8);
   const lEar = new THREE.Mesh(earGeo, skinMat);
   lEar.scale.set(0.58, 1.32, 0.45);
   lEar.position.set(-0.02, -0.02, -0.275);
+  lEar.visible = !wearingHijab;
   const rEar = lEar.clone();
   rEar.position.z = 0.275;
+  rEar.visible = !wearingHijab;
   head.add(lEar, rEar);
 
   // Realistic expressive painted eyes with radial iris, lashes & studio catchlights
   const eyeTex = getRealisticEyeTexture(isFemale);
-  const eyeMat = new THREE.MeshBasicMaterial({ map: eyeTex, transparent: true, alphaTest: 0.08 });
-  const browMat = new THREE.MeshStandardMaterial({ color: appearance.hairColor, roughness: 0.65 });
+  const eyeMat = new THREE.MeshBasicMaterial({
+    map: eyeTex,
+    transparent: true,
+    alphaTest: 0.08,
+    depthWrite: true,
+  });
+  const browMat = new THREE.MeshStandardMaterial({
+    color: appearance.hairColor,
+    roughness: 0.65,
+    depthWrite: true,
+  });
   const blushMat = new THREE.MeshBasicMaterial({
     color: '#fb7185',
     transparent: true,
-    opacity: isFemale ? 0.24 : 0.12,
+    opacity: isFemale ? 0.22 : 0.12,
     depthWrite: false,
   });
 
@@ -1716,8 +1729,9 @@ export function createLowPolyCharacterRig(
       new THREE.PlaneGeometry(isFemale ? 0.115 : 0.105, isFemale ? 0.085 : 0.074),
       eyeMat
     );
-    eye.position.set(0.268, 0.025, ez);
+    eye.position.set(0.276, 0.025, ez);
     eye.rotation.y = Math.PI / 2 - side * 0.22;
+    eye.renderOrder = 2;
     head.add(eye);
 
     const brow = new THREE.Mesh(
@@ -1726,22 +1740,24 @@ export function createLowPolyCharacterRig(
     );
     brow.rotation.x = Math.PI / 2;
     brow.rotation.z = side * (isFemale ? 0.12 : 0.05);
-    brow.position.set(0.272, 0.092, ez);
+    brow.position.set(0.280, 0.092, ez);
+    brow.renderOrder = 2;
     head.add(brow);
 
     const cheek = new THREE.Mesh(new THREE.CircleGeometry(0.042, 10), blushMat);
     cheek.rotation.y = Math.PI / 2 - side * 0.34;
-    cheek.position.set(0.248, -0.052, ez * 1.48);
+    cheek.position.set(0.252, -0.052, ez * 1.48);
+    cheek.renderOrder = 1;
     head.add(cheek);
   });
 
   // Smooth sculpted nose bridge & soft rounded tip
   const noseBridge = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.095, 7), skinMat);
-  noseBridge.position.set(0.285, -0.018, 0);
+  noseBridge.position.set(0.292, -0.018, 0);
   noseBridge.rotation.z = -0.35;
   noseBridge.scale.set(0.75, 1, 0.85);
   const noseTip = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 6), skinMat);
-  noseTip.position.set(0.294, -0.05, 0);
+  noseTip.position.set(0.302, -0.05, 0);
   head.add(noseBridge, noseTip);
 
   // Soft sculpted natural lips (rose-coral tint for female, warm natural tone for male)
@@ -1749,15 +1765,16 @@ export function createLowPolyCharacterRig(
     color: isFemale ? '#d4747e' : '#b8726d',
     roughness: 0.44,
     metalness: 0.05,
+    depthWrite: true,
   });
   const lip = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.056, 4, 8), lipMat);
   lip.rotation.x = Math.PI / 2;
   lip.scale.set(0.72, 1, 1);
-  lip.position.set(0.264, -0.128, 0);
+  lip.position.set(0.274, -0.128, 0);
+  lip.renderOrder = 2;
   head.add(lip);
 
   // Hair group attached to head so it follows face shape & head animation cleanly
-  const wearingHijab = isFemale && appearance.hijab && !isPolice;
   const hairGroup = buildHairGroup(appearance.hairStyle, hairMat, castShadow);
   hairGroup.visible = !wearingHijab;
   head.add(hairGroup);
@@ -1791,21 +1808,59 @@ export function createLowPolyCharacterRig(
   hair.visible = false;
   head.add(hair);
 
-  // Draped hijab mounted onto `headJoint` so it moves naturally with neck/head motion!
+  // Back-and-sides hijab hood/wrap mounted onto `headJoint` with an unobstructed +X face opening!
+  const hijabWrapMat = hijabMat.clone();
+  hijabWrapMat.side = THREE.DoubleSide;
+
   const hijabMesh = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(0.37, 1),
-    hijabMat
+    new THREE.SphereGeometry(0.328, 22, 14, -Math.PI * 0.56, Math.PI * 1.12, 0.0, Math.PI * 0.84),
+    hijabWrapMat
   );
-  hijabMesh.position.set(-0.04, 0.01, 0);
-  hijabMesh.scale.set(1.06, 1.12, 1.1);
+  hijabMesh.position.set(-0.028, 0.018, 0);
+  hijabMesh.scale.set(hsx * 1.04, hsy * 1.07, hsz * 1.08);
   hijabMesh.castShadow = castShadow;
   hijabMesh.visible = wearingHijab;
-  const hijabDrape = new THREE.Mesh(
-    new THREE.ConeGeometry(0.42, 0.56, 7),
-    hijabMat
+
+  // High crown forehead band (sits strictly above eyebrows so it never clips or shadows eyes)
+  const ciputBand = new THREE.Mesh(
+    new THREE.SphereGeometry(0.312, 18, 8, Math.PI * 0.56, Math.PI * 0.88, 0.0, Math.PI * 0.30),
+    hijabWrapMat
   );
-  hijabDrape.position.set(-0.06, -0.24, 0);
-  hijabMesh.add(hijabDrape);
+  ciputBand.position.set(0.01, 0.055, 0);
+  ciputBand.rotation.z = -0.18;
+  hijabMesh.add(ciputBand);
+
+  // Side cheek framing drapes (strictly behind x <= 0.04 so the entire front face stays open)
+  const sideFoldGeo = new THREE.CapsuleGeometry(0.072, 0.30, 6, 10);
+  [-1, 1].forEach((side) => {
+    const sideFold = new THREE.Mesh(sideFoldGeo, hijabWrapMat);
+    sideFold.position.set(0.015, -0.175, side * 0.255);
+    sideFold.scale.set(1.12, 1.05, 0.72);
+    sideFold.rotation.x = side * -0.16;
+    sideFold.rotation.z = 0.08;
+    sideFold.castShadow = castShadow;
+    hijabMesh.add(sideFold);
+  });
+
+  // Back-only shoulder drape (open front half — zero vertices in front of chin/face)
+  const hijabBackDrape = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.285, 0.41, 0.44, 16, 1, true, Math.PI * 0.45, Math.PI * 1.1),
+    hijabWrapMat
+  );
+  hijabBackDrape.rotation.y = Math.PI / 2;
+  hijabBackDrape.position.set(-0.06, -0.25, 0);
+  hijabBackDrape.castShadow = castShadow;
+  hijabMesh.add(hijabBackDrape);
+
+  // Under-chin neck wrap strictly below jawline (y = -0.31)
+  const neckWrap = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.145, 0.215, 0.19, 14),
+    hijabWrapMat
+  );
+  neckWrap.position.set(-0.018, -0.315, 0);
+  neckWrap.castShadow = castShadow;
+  hijabMesh.add(neckWrap);
+
   headJoint.add(hijabMesh);
 
   // Overall height scale based on bodySize

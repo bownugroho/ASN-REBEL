@@ -680,10 +680,28 @@ async function bootstrap() {
 
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
+    if (!process.env.DISABLE_HMR) process.env.DISABLE_HMR = 'true';
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
+    });
+    // In Vite 8 behind a port-3000 proxy with HMR disabled, /@vite/client still calls
+    // transport.connect() against port 24678 and throws "WebSocket closed without opened."
+    // Serve Vite's real client module (preserving CSS updateStyle/removeStyle) with that
+    // single HMR socket connect call guarded off. The game's own /ws socket is unaffected.
+    app.get('/@vite/client', async (_req, res, next) => {
+      try {
+        const mod = await vite.transformRequest('/@vite/client');
+        if (!mod?.code) return next();
+        const patched = mod.code.replace(
+          'transport.connect(createHMRHandler(handleMessage));',
+          '/* HMR WebSocket disabled behind proxy */'
+        );
+        res.type('application/javascript').send(patched);
+      } catch {
+        next();
+      }
     });
     app.use(vite.middlewares);
   } else {

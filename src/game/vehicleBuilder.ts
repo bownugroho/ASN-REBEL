@@ -318,6 +318,45 @@ function createDashboardTexture(): THREE.CanvasTexture {
   return t;
 }
 
+function createGrilleMeshTexture(): THREE.CanvasTexture {
+  const w = 128;
+  const h = 64;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#0a0d12';
+  ctx.fillRect(0, 0, w, h);
+
+  // Crisp automotive honeycomb/trapezoid mesh pattern
+  ctx.strokeStyle = '#333c4a';
+  ctx.lineWidth = 2;
+  const stepX = 12;
+  const stepY = 10;
+  for (let row = -1; row <= h / stepY + 1; row++) {
+    const oy = row * stepY;
+    const xShift = row % 2 === 0 ? 0 : stepX * 0.5;
+    for (let col = -1; col <= w / stepX + 1; col++) {
+      const ox = col * stepX + xShift;
+      ctx.beginPath();
+      ctx.moveTo(ox + stepX * 0.25, oy);
+      ctx.lineTo(ox + stepX * 0.75, oy);
+      ctx.lineTo(ox + stepX, oy + stepY * 0.5);
+      ctx.lineTo(ox + stepX * 0.75, oy + stepY);
+      ctx.lineTo(ox + stepX * 0.25, oy + stepY);
+      ctx.lineTo(ox, oy + stepY * 0.5);
+      ctx.closePath();
+      ctx.stroke();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(3, 1.5);
+  return t;
+}
+
 /**
  * Shared cached PBR texture & material library for all cars and motorcycles.
  * Dispose cleanly inside `World3D.dispose()`.
@@ -332,10 +371,15 @@ export class VehicleAssetLibrary {
   readonly platePoliceTex: THREE.CanvasTexture;
   readonly wheelShadowTex: THREE.CanvasTexture;
   readonly dashTex: THREE.CanvasTexture;
+  readonly grilleTex: THREE.CanvasTexture;
 
   readonly rubberMat: THREE.MeshStandardMaterial;
   readonly leatherMat: THREE.MeshStandardMaterial;
   readonly darkTrimMat: THREE.MeshStandardMaterial;
+  readonly glossBlackMat: THREE.MeshPhysicalMaterial;
+  readonly wheelWellMat: THREE.MeshStandardMaterial;
+  readonly grilleMeshMat: THREE.MeshStandardMaterial;
+  readonly skidSilverMat: THREE.MeshStandardMaterial;
   readonly chromeMat: THREE.MeshStandardMaterial;
   readonly brushedMetalMat: THREE.MeshStandardMaterial;
   readonly alloySilverMat: THREE.MeshStandardMaterial;
@@ -346,6 +390,8 @@ export class VehicleAssetLibrary {
   readonly wheelShadowMat: THREE.MeshBasicMaterial;
   readonly bodyAoShadowMat: THREE.MeshBasicMaterial;
   readonly headlightMat: THREE.MeshStandardMaterial;
+  readonly drlWhiteMat: THREE.MeshStandardMaterial;
+  readonly tailHousingMat: THREE.MeshStandardMaterial;
   readonly amberMat: THREE.MeshStandardMaterial;
   readonly dashMat: THREE.MeshStandardMaterial;
   readonly plateCivilMat: THREE.MeshStandardMaterial;
@@ -378,6 +424,8 @@ export class VehicleAssetLibrary {
     this.platePoliceTex = createLicensePlateTexture(true, true);
     this.wheelShadowTex = createWheelContactShadowTexture();
     this.dashTex = createDashboardTexture();
+    this.grilleTex = createGrilleMeshTexture();
+    this.grilleTex.anisotropy = aniso;
 
     // Shared PBR rubber (treaded dark matte rubber)
     this.rubberMat = new THREE.MeshStandardMaterial({
@@ -408,6 +456,38 @@ export class VehicleAssetLibrary {
       roughness: 0.72,
       metalness: 0.14,
       envMapIntensity: 0.85,
+    });
+
+    this.glossBlackMat = new THREE.MeshPhysicalMaterial({
+      color: '#0d1118',
+      roughness: 0.18,
+      metalness: 0.32,
+      clearcoat: 0.95,
+      clearcoatRoughness: 0.08,
+      envMapIntensity: 1.5,
+    });
+
+    this.wheelWellMat = new THREE.MeshStandardMaterial({
+      color: '#0c0f14',
+      roughness: 0.96,
+      metalness: 0.02,
+      envMapIntensity: 0.25,
+      side: THREE.DoubleSide,
+    });
+
+    this.grilleMeshMat = new THREE.MeshStandardMaterial({
+      map: this.grilleTex,
+      color: '#28303c',
+      roughness: 0.58,
+      metalness: 0.36,
+      envMapIntensity: 0.95,
+    });
+
+    this.skidSilverMat = new THREE.MeshStandardMaterial({
+      color: '#c8d0da',
+      metalness: 0.78,
+      roughness: 0.34,
+      envMapIntensity: 1.4,
     });
 
     this.chromeMat = new THREE.MeshStandardMaterial({
@@ -495,6 +575,21 @@ export class VehicleAssetLibrary {
       metalness: 0.05,
     });
 
+    this.drlWhiteMat = new THREE.MeshStandardMaterial({
+      color: '#f8fafc',
+      emissive: '#e0f2fe',
+      emissiveIntensity: 1.75,
+      roughness: 0.1,
+      metalness: 0.08,
+    });
+
+    this.tailHousingMat = new THREE.MeshStandardMaterial({
+      color: '#3b090c',
+      roughness: 0.14,
+      metalness: 0.18,
+      envMapIntensity: 1.2,
+    });
+
     this.amberMat = new THREE.MeshStandardMaterial({
       color: '#fbbf24',
       emissive: '#f59e0b',
@@ -533,6 +628,10 @@ export class VehicleAssetLibrary {
       this.rubberMat,
       this.leatherMat,
       this.darkTrimMat,
+      this.glossBlackMat,
+      this.wheelWellMat,
+      this.grilleMeshMat,
+      this.skidSilverMat,
       this.chromeMat,
       this.brushedMetalMat,
       this.alloySilverMat,
@@ -543,6 +642,8 @@ export class VehicleAssetLibrary {
       this.wheelShadowMat,
       this.bodyAoShadowMat,
       this.headlightMat,
+      this.drlWhiteMat,
+      this.tailHousingMat,
       this.amberMat,
       this.dashMat,
       this.plateCivilMat,
@@ -601,6 +702,7 @@ export class VehicleAssetLibrary {
     this.platePoliceTex.dispose();
     this.wheelShadowTex.dispose();
     this.dashTex.dispose();
+    this.grilleTex.dispose();
     this.shadowPlaneGeo.dispose();
     this.ownedMaterials.forEach((m) => m.dispose());
     this.ownedMaterials = [];
@@ -630,7 +732,7 @@ function addShadowPatch(
 
 /**
  * Builds a realistic multi-part car wheel (treaded rubber tire, curved sidewall bevel,
- * alloy rim barrel, multi-spokes, hub cap, brake disc & caliper).
+ * dark barrel, two-tone machined alloy spokes, center cap, brake disc & stationary caliper).
  */
 function createDetailedWheel(
   radius: number,
@@ -648,7 +750,7 @@ function createDetailedWheel(
   wheelMesh.castShadow = castShadow;
 
   // Rounded tire shoulder rings for realistic bulge
-  const shoulderGeo = new THREE.TorusGeometry(radius * 0.84, width * 0.14, 8, 22);
+  const shoulderGeo = new THREE.TorusGeometry(radius * 0.85, width * 0.145, 8, 24);
   const shOut = new THREE.Mesh(shoulderGeo, lib.rubberMat);
   shOut.position.z = width * 0.36;
   const shIn = shOut.clone();
@@ -656,10 +758,10 @@ function createDetailedWheel(
   wheelMesh.add(shOut, shIn);
 
   // Outer metallic rim dish + inner dark barrel
-  const rimR = radius * 0.64;
+  const rimR = radius * 0.66;
   const dishGeo = new THREE.CylinderGeometry(rimR, rimR, width * 0.86, 20, 1, true);
   dishGeo.rotateX(Math.PI / 2);
-  wheelMesh.add(new THREE.Mesh(dishGeo, rimMat));
+  wheelMesh.add(new THREE.Mesh(dishGeo, lib.alloyDarkMat));
 
   const barrelBack = new THREE.Mesh(
     new THREE.CylinderGeometry(rimR * 0.94, rimR * 0.94, width * 0.62, 16).rotateX(Math.PI / 2),
@@ -667,39 +769,47 @@ function createDetailedWheel(
   );
   wheelMesh.add(barrelBack);
 
-  // Alloy lip ring on both faces
-  const lipGeo = new THREE.TorusGeometry(rimR * 0.95, 0.022, 6, 20);
+  // Machined silver outer alloy lip ring on both faces
+  const lipGeo = new THREE.TorusGeometry(rimR * 0.96, 0.022, 6, 22);
   const lipA = new THREE.Mesh(lipGeo, rimMat);
-  lipA.position.z = width * 0.44;
+  lipA.position.z = width * 0.445;
   const lipB = lipA.clone();
-  lipB.position.z = -width * 0.44;
+  lipB.position.z = -width * 0.445;
   wheelMesh.add(lipA, lipB);
 
-  // Radial alloy spokes
-  const spokeGeo = new THREE.BoxGeometry(0.042, rimR * 0.88, 0.045);
+  // Two-tone twin-blade machined alloy spokes (signature Toyota Avanza/Veloz/Zenix/Fortuner look)
+  const darkPocketGeo = new THREE.BoxGeometry(0.056, rimR * 0.9, 0.036);
+  const machinedBladeGeo = new THREE.BoxGeometry(0.032, rimR * 0.88, 0.048);
   for (let i = 0; i < spokes; i++) {
     const a = (i / spokes) * Math.PI * 2;
-    const spOut = new THREE.Mesh(spokeGeo, rimMat);
-    spOut.position.set(Math.cos(a) * rimR * 0.46, Math.sin(a) * rimR * 0.46, width * 0.41);
-    spOut.rotation.z = a + Math.PI / 2;
-    const spIn = spOut.clone();
-    spIn.position.z = -width * 0.41;
-    wheelMesh.add(spOut, spIn);
+    const spDark = new THREE.Mesh(darkPocketGeo, lib.alloyDarkMat);
+    spDark.position.set(Math.cos(a) * rimR * 0.47, Math.sin(a) * rimR * 0.47, width * 0.395);
+    spDark.rotation.z = a + Math.PI / 2;
+
+    const spFace = new THREE.Mesh(machinedBladeGeo, lib.alloySilverMat);
+    spFace.position.set(Math.cos(a + 0.06) * rimR * 0.47, Math.sin(a + 0.06) * rimR * 0.47, width * 0.415);
+    spFace.rotation.z = a + Math.PI / 2 + 0.08;
+
+    const spDarkIn = spDark.clone();
+    spDarkIn.position.z = -width * 0.395;
+    const spFaceIn = spFace.clone();
+    spFaceIn.position.z = -width * 0.415;
+    wheelMesh.add(spDark, spFace, spDarkIn, spFaceIn);
   }
 
-  // Center lug hub cap
-  const hubGeo = new THREE.CylinderGeometry(radius * 0.16, radius * 0.19, width * 0.94, 12);
+  // Center chrome lug hub cap
+  const hubGeo = new THREE.CylinderGeometry(radius * 0.16, radius * 0.19, width * 0.95, 12);
   hubGeo.rotateX(Math.PI / 2);
   wheelMesh.add(new THREE.Mesh(hubGeo, lib.chromeMat));
 
   // Ventilated brake rotor disc mounted inside
-  const rotorGeo = new THREE.CylinderGeometry(radius * 0.48, radius * 0.48, 0.032, 18);
+  const rotorGeo = new THREE.CylinderGeometry(radius * 0.49, radius * 0.49, 0.032, 18);
   rotorGeo.rotateX(Math.PI / 2);
   const rotor = new THREE.Mesh(rotorGeo, lib.discBrakeMat);
   rotor.position.z = 0;
   wheelMesh.add(rotor);
 
-  // Stationary caliper returned separately so it doesn't spin with the wheel!
+  // Stationary caliper returned separately so it doesn't spin with the wheel
   const caliper = new THREE.Mesh(
     new THREE.BoxGeometry(radius * 0.28, radius * 0.2, width * 0.34),
     lib.getCaliperMaterial(caliperHex)
@@ -993,9 +1103,11 @@ function buildMotorcycle(
 }
 
 /**
- * Builds a realistic multi-part 4-wheel car with extruded contoured body silhouette,
- * metallic clearcoat paint, wheel arches, multi-spoke alloys, disc brakes, interior leather
- * seats behind tinted glass, wipers, grilles, exhaust pipes, license plates, and weighty shadows.
+ * Builds a realistic multi-part 4-wheel car modeled after the Indonesian Toyota lineup:
+ * - True rounded wheel-well cutouts + dark recessed inner arch liners
+ * - Separate tapered upper greenhouse cabin with A/B/C/D pillars & floating-roof D-pillar trim
+ * - Brand-signature honeycomb trapezoidal grilles, chrome wing crossbars, LED DRL blades & skid plates
+ * - Two-tone machined alloy wheels, brake calipers, mirrors, roof rails, spoilers, and Indramayu plates
  */
 export function buildRealisticVehicle(
   kind: VehicleKind,
@@ -1014,375 +1126,747 @@ export function buildRealisticVehicle(
   const W = spec.width * SCALE;
   const wheels: THREE.Mesh[] = [];
 
+  // Map existing VehicleKind entries to crisp Indonesian Toyota reference silhouettes
   const isPolisi = kind === 'polisi';
-  const isByd = kind === 'byd';
-  const isAgya = kind === 'agya';
-  const isJazz = kind === 'jazz';
-  const isAvanza = kind === 'avanza' || kind === 'mpv';
-  const isFortuner = kind === 'fortuner' || kind === 'suv_pejabat';
-  const isOperasional = kind === 'operasional';
-  const isPickup = kind === 'pickup';
-  const isAngkot = kind === 'angkot';
-  const isUtility = isOperasional || isAngkot || isPickup;
+  const isSportCoupe = kind === 'byd'; // GR Supra / GR 86 / Seal EV low-slung sleek stance
+  const isAgya = kind === 'agya'; // Toyota Agya GR compact sporty hatchback
+  const isJazz = kind === 'jazz' || kind === 'hatchback'; // Toyota Yaris / Yaris Cross wedge hatch
+  const isAvanza = kind === 'avanza' || kind === 'mpv' || kind === 'mobil_dinas'; // Avanza / Veloz / Innova Zenix MPV
+  const isFortuner = kind === 'fortuner' || kind === 'suv_pejabat'; // Fortuner GR / Land Cruiser SUV
+  const isVan = kind === 'operasional' || kind === 'angkot'; // Hiace modern van
+  const isPickup = kind === 'pickup'; // Hilux / Hilux Rangga pickup
+  const isSedan = kind === 'sedan' || isPolisi; // Vios / Corolla Altis / Camry 3-box sedan
+  const isUtility = isVan || isPickup;
 
-  const paintColor = isPolisi ? '#f1f5f9' : color;
+  const paintColor = isPolisi ? '#f1f5f9' : isVan && kind === 'operasional' ? '#f8f5ee' : color;
   const bodyMat = lib.getPaintMaterial(paintColor, isUtility);
-  const wheelR = isFortuner ? 0.45 : isAgya ? 0.32 : isByd ? 0.36 : isOperasional ? 0.38 : 0.35;
-  const tireW = isFortuner ? 0.32 : isByd ? 0.28 : 0.26;
+  const wheelR = isFortuner ? 0.46 : isPickup ? 0.43 : isVan ? 0.39 : isAgya ? 0.32 : isSportCoupe ? 0.35 : 0.36;
+  const tireW = isFortuner ? 0.32 : isPickup ? 0.29 : isSportCoupe ? 0.28 : 0.25;
   const halfL = L / 2;
   const halfW = W / 2;
-  const wheelX = L * 0.31;
-  const wheelZ = halfW - 0.08;
+  const wheelX = isVan ? L * 0.335 : isAgya ? L * 0.315 : L * 0.305;
+  const wheelZ = halfW - (isFortuner || isPickup ? 0.09 : 0.11);
 
-  const rimMat = isByd || isJazz || isFortuner ? lib.alloyDarkMat : lib.alloySilverMat;
-  const caliperHex = isByd || isJazz || isFortuner ? '#dc2626' : '#64748b';
+  const rimMat = isSportCoupe || isFortuner || kind === 'jazz' ? lib.alloyDarkMat : lib.alloySilverMat;
+  const caliperHex = isSportCoupe || kind === 'jazz' || isAgya || isFortuner ? '#dc2626' : '#64748b';
   const brakeMat = new THREE.MeshStandardMaterial({
     color: '#991b1b',
     emissive: '#ef4444',
-    emissiveIntensity: 0.32,
-    roughness: 0.22,
+    emissiveIntensity: 0.36,
+    roughness: 0.2,
   });
 
   // Weighty AO underbody shadow + 4 individual tire contact shadows
   addShadowPatch(group, lib, 0, 0, L * 1.12, W * 1.24, 0.108, false);
   for (const sx of [wheelX, -wheelX]) {
     for (const sz of [wheelZ, -wheelZ]) {
-      addShadowPatch(group, lib, sx, sz, wheelR * 2.25, tireW * 2.4, 0.112, true);
+      addShadowPatch(group, lib, sx, sz, wheelR * 2.25, tireW * 2.45, 0.112, true);
     }
   }
 
-  // 4 detailed rotating alloy wheels + stationary brake calipers + wheel-well fender arches
-  const archGeo = new THREE.TorusGeometry(wheelR + 0.09, 0.075, 6, 16, Math.PI * 1.05);
+  // 4 rotating two-tone alloy wheels + stationary calipers + dark recessed inner wheel-well liners + arches
+  const archR = wheelR + 0.075;
+  const wellGeo = new THREE.CylinderGeometry(archR + 0.02, archR + 0.02, tireW + 0.14, 16, 1, true, 0, Math.PI);
+  wellGeo.rotateX(Math.PI / 2);
+  wellGeo.rotateZ(Math.PI / 2);
+  const archLipGeo = new THREE.TorusGeometry(archR + 0.015, isFortuner || isPickup ? 0.068 : 0.044, 6, 18, Math.PI * 1.02);
+
   for (const sx of [wheelX, -wheelX]) {
     for (const side of [1, -1] as const) {
       const { wheelPivot, caliper } = createDetailedWheel(
         wheelR,
         tireW,
-        isByd ? 5 : isFortuner ? 6 : 7,
+        isSportCoupe || isAgya ? 5 : isFortuner || isPickup ? 6 : 7,
         lib,
         rimMat,
         caliperHex,
         castShadow
       );
       wheelPivot.position.set(sx, wheelR, side * wheelZ);
-      caliper.position.set(sx - wheelR * 0.28, wheelR + 0.06, side * (wheelZ - 0.02));
+      caliper.position.set(sx - wheelR * 0.28, wheelR + 0.05, side * (wheelZ - 0.02));
       group.add(wheelPivot, caliper);
       wheels.push(wheelPivot);
 
-      // Subtle flared matte fender arch lip framing each wheel well
-      const arch = new THREE.Mesh(archGeo, isFortuner || isPickup ? lib.darkTrimMat : bodyMat);
-      arch.position.set(sx, wheelR + 0.02, side * (halfW - 0.03));
-      arch.rotation.z = -0.025;
+      // Dark inner wheel-well backing cylinder (stops daylight shining through arches)
+      const well = new THREE.Mesh(wellGeo, lib.wheelWellMat);
+      well.position.set(sx, wheelR + 0.015, side * (halfW - tireW * 0.72));
+      group.add(well);
+
+      // Molded fender arch flare cladding (matte black on Fortuner/Hilux/Yaris Cross, body-color on others)
+      const useBlackCladding = isFortuner || isPickup || kind === 'jazz';
+      const arch = new THREE.Mesh(archLipGeo, useBlackCladding ? lib.darkTrimMat : bodyMat);
+      arch.position.set(sx, wheelR + 0.02, side * (halfW - 0.025));
+      arch.rotation.z = -0.01;
       group.add(arch);
     }
   }
 
-  // Dark rocker sill skirts / underbody chassis pan (eliminates floating gaps)
-  const underPan = new THREE.Mesh(
-    new THREE.BoxGeometry(L * 0.88, 0.16, W * 0.92),
-    lib.darkTrimMat
-  );
-  underPan.position.set(0, wheelR * 0.72, 0);
-  group.add(underPan);
+  // Sill / ground clearance & archetype geometry parameters
+  const sillY = wheelR * (isFortuner || isPickup ? 0.68 : isSportCoupe ? 0.44 : 0.54);
+  const archCy = Math.max(wheelR * 0.96, sillY + 0.02);
 
-  // Archetype-specific sculpted extruded side profile!
-  const bY = wheelR * 0.78;
-  let bodyPts: Array<[number, number]>;
-  let roofTopY: number;
-  let windshieldStartX: number;
-  let windshieldEndX: number;
-  let rearGlassX: number;
+  // Dimensions controlling lower body beltline and upper tapered cabin greenhouse
+  let beltY = sillY + 0.58;
+  let hoodTipY = sillY + 0.46;
+  let hoodBackX = halfL * 0.44;
+  let cowlY = beltY;
+  let rearTopY = beltY + 0.04;
+  let rearTipY = sillY + 0.42;
+  let roofTopY = beltY + 0.62;
+  let cabFrontBotX = halfL * 0.44;
+  let cabFrontTopX = halfL * 0.14;
+  let cabRearTopX = -halfL * 0.72;
+  let cabRearBotX = -halfL * 0.9;
+  let hasFloatingDPillar = false;
+  let hasCargoBed = false;
+  let hasRoofSpoiler = false;
+  let hasRoofRails = false;
+  let grilleH = 0.24;
+  let grilleW = W * 0.58;
+  let grilleY = sillY + 0.26;
+  let noseSlope = 0.06;
 
   if (isFortuner) {
-    roofTopY = bY + 1.48;
-    windshieldStartX = halfL * 0.36;
-    windshieldEndX = halfL * 0.12;
-    rearGlassX = -halfL * 0.86;
-    bodyPts = [
-      [-halfL, bY + 0.14], [halfL, bY + 0.10], [halfL + 0.05, bY + 0.68],
-      [halfL * 0.92, bY + 0.84], [halfL * 0.38, bY + 0.92],
-      [halfL * 0.14, roofTopY], [-halfL * 0.78, roofTopY],
-      [-halfL * 0.96, bY + 0.92], [-halfL, bY + 0.62],
-    ];
-  } else if (isByd) {
-    roofTopY = bY + 1.06;
-    windshieldStartX = halfL * 0.44;
-    windshieldEndX = halfL * 0.10;
-    rearGlassX = -halfL * 0.82;
-    bodyPts = [
-      [-halfL, bY + 0.10], [halfL, bY + 0.06], [halfL + 0.08, bY + 0.34],
-      [halfL * 0.90, bY + 0.56], [halfL * 0.44, bY + 0.62],
-      [halfL * 0.10, roofTopY], [-halfL * 0.34, roofTopY],
-      [-halfL * 0.88, bY + 0.64], [-halfL, bY + 0.42],
-    ];
-  } else if (isOperasional || isAngkot) {
-    roofTopY = bY + 1.56;
-    windshieldStartX = halfL * 0.82;
-    windshieldEndX = halfL * 0.62;
-    rearGlassX = -halfL * 0.96;
-    bodyPts = [
-      [-halfL, bY + 0.10], [halfL, bY + 0.08], [halfL + 0.05, bY + 0.58],
-      [halfL * 0.88, bY + 0.74], [halfL * 0.64, roofTopY],
-      [-halfL * 0.94, roofTopY], [-halfL, bY + 0.70],
-    ];
+    // Toyota Fortuner GR / Land Cruiser: commanding upright stance, tall flat hood, big grille
+    beltY = sillY + 0.84;
+    hoodTipY = sillY + 0.76;
+    hoodBackX = halfL * 0.34;
+    cowlY = beltY + 0.03;
+    rearTopY = beltY + 0.06;
+    rearTipY = sillY + 0.72;
+    roofTopY = beltY + 0.72;
+    cabFrontBotX = halfL * 0.35;
+    cabFrontTopX = halfL * 0.10;
+    cabRearTopX = -halfL * 0.78;
+    cabRearBotX = -halfL * 0.94;
+    hasFloatingDPillar = true;
+    hasRoofSpoiler = true;
+    hasRoofRails = true;
+    grilleH = 0.42;
+    grilleW = W * 0.54;
+    grilleY = sillY + 0.44;
+    noseSlope = 0.04;
   } else if (isPickup) {
-    roofTopY = bY + 1.28;
-    windshieldStartX = halfL * 0.52;
-    windshieldEndX = halfL * 0.28;
-    rearGlassX = -halfL * 0.04;
-    bodyPts = [
-      [-halfL, bY + 0.10], [halfL, bY + 0.08], [halfL + 0.05, bY + 0.56],
-      [halfL * 0.92, bY + 0.70], [halfL * 0.54, bY + 0.74],
-      [halfL * 0.30, roofTopY], [-halfL * 0.02, roofTopY],
-      [-halfL * 0.04, bY + 0.66], [-halfL, bY + 0.66],
-    ];
+    // Toyota Hilux / Hilux Rangga: muscular cab, tall hood, open recessed cargo bed
+    beltY = sillY + 0.72;
+    hoodTipY = sillY + 0.66;
+    hoodBackX = halfL * 0.46;
+    cowlY = beltY + 0.02;
+    rearTopY = beltY - 0.02;
+    rearTipY = sillY + 0.62;
+    roofTopY = beltY + 0.66;
+    cabFrontBotX = halfL * 0.46;
+    cabFrontTopX = halfL * 0.22;
+    cabRearTopX = -halfL * 0.08;
+    cabRearBotX = -halfL * 0.10;
+    hasCargoBed = true;
+    grilleH = 0.38;
+    grilleW = W * 0.56;
+    grilleY = sillY + 0.40;
+    noseSlope = 0.04;
+  } else if (isVan) {
+    // Toyota Hiace modern cab-forward van: sleek short nose, long high boxy greenhouse
+    beltY = sillY + 0.72;
+    hoodTipY = sillY + 0.60;
+    hoodBackX = halfL * 0.76;
+    cowlY = beltY + 0.02;
+    rearTopY = beltY + 0.02;
+    rearTipY = sillY + 0.66;
+    roofTopY = beltY + 0.88;
+    cabFrontBotX = halfL * 0.78;
+    cabFrontTopX = halfL * 0.56;
+    cabRearTopX = -halfL * 0.94;
+    cabRearBotX = -halfL * 0.98;
+    hasFloatingDPillar = true;
+    grilleH = 0.30;
+    grilleW = W * 0.62;
+    grilleY = sillY + 0.34;
+    noseSlope = 0.05;
   } else if (isAvanza) {
-    roofTopY = bY + 1.34;
-    windshieldStartX = halfL * 0.48;
-    windshieldEndX = halfL * 0.20;
-    rearGlassX = -halfL * 0.88;
-    bodyPts = [
-      [-halfL, bY + 0.10], [halfL, bY + 0.08], [halfL + 0.05, bY + 0.56],
-      [halfL * 0.92, bY + 0.72], [halfL * 0.48, bY + 0.76],
-      [halfL * 0.20, roofTopY], [-halfL * 0.80, roofTopY],
-      [-halfL * 0.96, bY + 0.78], [-halfL, bY + 0.54],
-    ];
-  } else if (isAgya || isJazz) {
-    roofTopY = bY + 1.14;
-    windshieldStartX = halfL * 0.44;
-    windshieldEndX = halfL * 0.16;
-    rearGlassX = -halfL * 0.84;
-    bodyPts = [
-      [-halfL, bY + 0.10], [halfL, bY + 0.08], [halfL + 0.06, bY + 0.44],
-      [halfL * 0.90, bY + 0.60], [halfL * 0.44, bY + 0.64],
-      [halfL * 0.16, roofTopY], [-halfL * 0.72, roofTopY],
-      [-halfL * 0.94, bY + 0.66], [-halfL, bY + 0.46],
-    ];
+    // Toyota Avanza / Veloz / Innova Zenix: sleek modern 3-row MPV
+    beltY = sillY + 0.66;
+    hoodTipY = sillY + 0.56;
+    hoodBackX = halfL * 0.44;
+    cowlY = beltY + 0.02;
+    rearTopY = beltY + 0.04;
+    rearTipY = sillY + 0.58;
+    roofTopY = beltY + 0.66;
+    cabFrontBotX = halfL * 0.46;
+    cabFrontTopX = halfL * 0.16;
+    cabRearTopX = -halfL * 0.80;
+    cabRearBotX = -halfL * 0.94;
+    hasFloatingDPillar = true;
+    hasRoofSpoiler = true;
+    hasRoofRails = kind === 'avanza';
+    grilleH = 0.32;
+    grilleW = W * 0.62;
+    grilleY = sillY + 0.30;
+    noseSlope = 0.08;
+  } else if (isAgya) {
+    // Toyota Agya GR: compact cheeky hatchback, steep short hood, huge black lower grille
+    beltY = sillY + 0.56;
+    hoodTipY = sillY + 0.46;
+    hoodBackX = halfL * 0.42;
+    cowlY = beltY + 0.02;
+    rearTopY = beltY + 0.04;
+    rearTipY = sillY + 0.48;
+    roofTopY = beltY + 0.54;
+    cabFrontBotX = halfL * 0.44;
+    cabFrontTopX = halfL * 0.12;
+    cabRearTopX = -halfL * 0.72;
+    cabRearBotX = -halfL * 0.92;
+    hasRoofSpoiler = true;
+    grilleH = 0.28;
+    grilleW = W * 0.68;
+    grilleY = sillY + 0.24;
+    noseSlope = 0.09;
+  } else if (isJazz) {
+    // Toyota Yaris / Corolla Cross sporty hatchback
+    beltY = sillY + 0.58;
+    hoodTipY = sillY + 0.48;
+    hoodBackX = halfL * 0.42;
+    cowlY = beltY + 0.02;
+    rearTopY = beltY + 0.06;
+    rearTipY = sillY + 0.52;
+    roofTopY = beltY + 0.54;
+    cabFrontBotX = halfL * 0.44;
+    cabFrontTopX = halfL * 0.10;
+    cabRearTopX = -halfL * 0.70;
+    cabRearBotX = -halfL * 0.90;
+    hasFloatingDPillar = true;
+    hasRoofSpoiler = true;
+    grilleH = 0.28;
+    grilleW = W * 0.66;
+    grilleY = sillY + 0.26;
+    noseSlope = 0.10;
+  } else if (isSportCoupe) {
+    // GR Supra / GR 86 / BYD Seal EV: wide low-slung fastback coupe silhouette
+    beltY = sillY + 0.50;
+    hoodTipY = sillY + 0.34;
+    hoodBackX = halfL * 0.36;
+    cowlY = beltY + 0.01;
+    rearTopY = beltY + 0.06;
+    rearTipY = sillY + 0.42;
+    roofTopY = beltY + 0.48;
+    cabFrontBotX = halfL * 0.36;
+    cabFrontTopX = halfL * 0.02;
+    cabRearTopX = -halfL * 0.44;
+    cabRearBotX = -halfL * 0.86;
+    grilleH = 0.20;
+    grilleW = W * 0.70;
+    grilleY = sillY + 0.19;
+    noseSlope = 0.14;
   } else {
-    // Classic sedan / Polisi patrol
-    roofTopY = bY + 1.12;
-    windshieldStartX = halfL * 0.42;
-    windshieldEndX = halfL * 0.14;
-    rearGlassX = -halfL * 0.62;
-    bodyPts = [
-      [-halfL, bY + 0.10], [halfL, bY + 0.08], [halfL + 0.06, bY + 0.42],
-      [halfL * 0.90, bY + 0.58], [halfL * 0.42, bY + 0.62],
-      [halfL * 0.14, roofTopY], [-halfL * 0.42, roofTopY],
-      [-halfL * 0.68, bY + 0.64], [-halfL, bY + 0.52],
-    ];
+    // Toyota Vios / Corolla Altis / Camry / Polisi 3-box sedan
+    beltY = sillY + 0.56;
+    hoodTipY = sillY + 0.44;
+    hoodBackX = halfL * 0.42;
+    cowlY = beltY + 0.02;
+    rearTopY = beltY + 0.03;
+    rearTipY = sillY + 0.48;
+    roofTopY = beltY + 0.52;
+    cabFrontBotX = halfL * 0.42;
+    cabFrontTopX = halfL * 0.10;
+    cabRearTopX = -halfL * 0.36;
+    cabRearBotX = -halfL * 0.68;
+    grilleH = 0.26;
+    grilleW = W * 0.68;
+    grilleY = sillY + 0.23;
+    noseSlope = 0.11;
   }
 
-  const bodyGeo = buildCarBodyGeometry(bodyPts, W * 0.98, 0.085);
-  const bodyMesh = new THREE.Mesh(bodyGeo, isOperasional ? lib.getPaintMaterial('#f8f5ee', true) : bodyMat);
-  bodyMesh.castShadow = castShadow;
-  bodyMesh.receiveShadow = castShadow;
-  group.add(bodyMesh);
+  // Dark underbody chassis pan recessed between axles (zero floating gap)
+  const underPan = new THREE.Mesh(
+    new THREE.BoxGeometry(L * 0.88, 0.14, W * 0.86),
+    lib.darkTrimMat
+  );
+  underPan.position.set(0, sillY + 0.07, 0);
+  group.add(underPan);
 
-  // Two-tone dark roof cap for BYD / Jazz RS sporty look
-  if (isByd || isJazz) {
-    const cap = new THREE.Mesh(
-      new THREE.BoxGeometry(Math.abs(windshieldEndX - rearGlassX) * 0.78, 0.06, W * 0.80),
-      lib.darkTrimMat
-    );
-    cap.position.set((windshieldEndX + rearGlassX) * 0.46, roofTopY + 0.015, 0);
-    group.add(cap);
+  // 1) LOWER BODY extruded from curved side profile WITH REAL SEMI-CIRCULAR WHEEL-WELL ARCH CUTOUTS
+  const lowerShape = new THREE.Shape();
+  lowerShape.moveTo(-halfL + 0.06, sillY + 0.04);
+  lowerShape.lineTo(-wheelX - archR, sillY);
+  lowerShape.absarc(-wheelX, archCy, archR, Math.PI, 0, true);
+  lowerShape.lineTo(wheelX - archR, sillY);
+  lowerShape.absarc(wheelX, archCy, archR, Math.PI, 0, true);
+  lowerShape.lineTo(halfL - 0.06, sillY);
+  lowerShape.quadraticCurveTo(halfL + 0.05, sillY + 0.03, halfL + 0.04, sillY + 0.16);
+  lowerShape.lineTo(halfL + 0.02, hoodTipY - 0.06);
+  lowerShape.quadraticCurveTo(halfL - 0.02, hoodTipY + 0.04, halfL - noseSlope - 0.10, hoodTipY + 0.05);
+  lowerShape.quadraticCurveTo((halfL + hoodBackX) * 0.5, (hoodTipY + cowlY) * 0.5 + 0.03, hoodBackX, cowlY);
+  if (hasCargoBed) {
+    lowerShape.lineTo(-halfL * 0.06, beltY);
+    lowerShape.lineTo(-halfL * 0.10, rearTopY);
+    lowerShape.lineTo(-halfL + 0.05, rearTopY);
+  } else {
+    lowerShape.lineTo(-halfL * 0.72, rearTopY);
+    lowerShape.quadraticCurveTo(-halfL + 0.04, rearTopY - 0.02, -halfL, rearTipY);
+  }
+  lowerShape.lineTo(-halfL - 0.02, sillY + 0.16);
+  lowerShape.quadraticCurveTo(-halfL, sillY + 0.05, -halfL + 0.06, sillY + 0.04);
+  lowerShape.closePath();
+
+  const lowerBevel = 0.085;
+  const lowerGeo = new THREE.ExtrudeGeometry(lowerShape, {
+    depth: Math.max(0.2, W - lowerBevel * 2),
+    bevelEnabled: true,
+    bevelThickness: lowerBevel,
+    bevelSize: lowerBevel * 0.72,
+    bevelSegments: 3,
+    curveSegments: 10,
+  });
+  lowerGeo.translate(0, 0, -(W - lowerBevel * 2) / 2);
+  lowerGeo.computeVertexNormals();
+  const lowerBody = new THREE.Mesh(lowerGeo, bodyMat);
+  lowerBody.castShadow = castShadow;
+  lowerBody.receiveShadow = castShadow;
+  group.add(lowerBody);
+
+  // Subtle sculpted hood character power-lines (Toyota hood creases)
+  if (!isVan) {
+    const hoodLen = Math.max(0.4, halfL - hoodBackX - 0.18);
+    const hoodMidX = (halfL - 0.14 + hoodBackX) * 0.5;
+    const hoodMidY = (hoodTipY + cowlY) * 0.5 + 0.07;
+    const hoodPitch = Math.atan2(hoodTipY - cowlY, halfL - hoodBackX - 0.14);
+    for (const side of [-1, 1] as const) {
+      const crease = new THREE.Mesh(
+        new THREE.BoxGeometry(hoodLen, 0.035, isFortuner ? 0.18 : 0.08),
+        bodyMat
+      );
+      crease.position.set(hoodMidX, hoodMidY, side * W * (isFortuner ? 0.25 : 0.28));
+      crease.rotation.z = hoodPitch;
+      group.add(crease);
+    }
   }
 
-  // Police navy stripe & logistics livery stripe wrapping cleanly along body sides
-  if (isPolisi || isOperasional || isAngkot) {
-    const stripeHex = isPolisi ? '#1e3a8a' : isAngkot ? '#f59e0b' : color;
+  // Police navy stripe / Angkot amber stripe / Operasional accent wrapping along body sides
+  if (isPolisi || isVan) {
+    const stripeHex = isPolisi ? '#1e3a8a' : kind === 'angkot' ? '#f59e0b' : color;
     const stripe = new THREE.Mesh(
-      new THREE.BoxGeometry(L + 0.06, isPolisi ? 0.22 : 0.18, W + 0.03),
+      new THREE.BoxGeometry(L * 0.96, isPolisi ? 0.20 : 0.15, W + 0.035),
       lib.getPaintMaterial(stripeHex, false)
     );
-    stripe.position.set(0, bY + 0.44, 0);
+    stripe.position.set(0, sillY + (isPolisi ? 0.36 : 0.38), 0);
     group.add(stripe);
   }
 
-  // Interior dark stitched LEATHER seats & dashboard peeking through translucent windshield
+  // 2) TAPERED UPPER CABIN GREENHOUSE (narrower than beltline for realistic automotive shoulder curve)
+  const cabW = W * (isVan ? 0.90 : isFortuner ? 0.87 : isSportCoupe ? 0.80 : 0.84);
+  const cabShape = new THREE.Shape();
+  cabShape.moveTo(cabRearBotX, beltY - 0.04);
+  cabShape.lineTo(cabFrontBotX, beltY - 0.04);
+  cabShape.quadraticCurveTo(cabFrontBotX - 0.08, (beltY + roofTopY) * 0.54, cabFrontTopX, roofTopY);
+  if (isSportCoupe) {
+    cabShape.quadraticCurveTo((cabFrontTopX + cabRearTopX) * 0.5, roofTopY + 0.06, cabRearTopX, roofTopY - 0.02);
+  } else {
+    cabShape.lineTo(cabRearTopX, roofTopY);
+  }
+  cabShape.quadraticCurveTo((cabRearTopX + cabRearBotX) * 0.5, (beltY + roofTopY) * 0.58, cabRearBotX, beltY - 0.04);
+  cabShape.closePath();
+
+  const cabGeo = new THREE.ExtrudeGeometry(cabShape, {
+    depth: Math.max(0.2, cabW - 0.12),
+    bevelEnabled: true,
+    bevelThickness: 0.06,
+    bevelSize: 0.045,
+    bevelSegments: 2,
+    curveSegments: 8,
+  });
+  cabGeo.translate(0, 0, -(cabW - 0.12) / 2);
+  cabGeo.computeVertexNormals();
+  // Tinted glass core gives flush glossy wraparound side windows without boxy overhang
+  const glassCore = new THREE.Mesh(cabGeo, lib.glassTintMat);
+  glassCore.castShadow = castShadow;
+  group.add(glassCore);
+
+  // Dark stitched leather interior silhouette visible through windshield/windows
   const seatRow = new THREE.Mesh(
-    new THREE.BoxGeometry(0.46, 0.42, W * 0.70),
+    new THREE.BoxGeometry(0.42, 0.36, cabW * 0.72),
     lib.leatherMat
   );
-  seatRow.position.set(windshieldEndX - 0.36, bY + 0.72, 0);
+  seatRow.position.set(cabFrontTopX - 0.28, beltY + 0.22, 0);
   const dash = new THREE.Mesh(
-    new THREE.BoxGeometry(0.32, 0.22, W * 0.78),
+    new THREE.BoxGeometry(0.28, 0.18, cabW * 0.80),
     lib.leatherMat
   );
-  dash.position.set(windshieldStartX - 0.18, bY + 0.64, 0);
+  dash.position.set(cabFrontBotX - 0.20, beltY + 0.12, 0);
   group.add(seatRow, dash);
 
-  // Sloped tinted laminated clearcoat windshield + rear glass + side windows
-  const wsMidX = (windshieldStartX + windshieldEndX) / 2;
-  const wsH = roofTopY - (bY + (isFortuner ? 0.86 : isAvanza ? 0.74 : 0.62));
-  const wsDx = windshieldStartX - windshieldEndX;
-  const wsLen = Math.hypot(wsDx, wsH) * 0.92;
-  const wsTilt = Math.atan2(wsDx, wsH);
-  const windshield = new THREE.Mesh(
-    new THREE.BoxGeometry(0.06, wsLen, W * 0.82),
-    lib.glassTintMat
+  // Sculpted painted roof cap (two-tone gloss black on Yaris/Jazz RS sporty trim!)
+  const roofLen = Math.max(0.5, cabFrontTopX - cabRearTopX + 0.06);
+  const roofMidX = (cabFrontTopX + cabRearTopX) * 0.5;
+  const roofMat = kind === 'jazz' || isSportCoupe ? lib.glossBlackMat : bodyMat;
+  const roofCap = new THREE.Mesh(
+    new THREE.BoxGeometry(roofLen, 0.085, cabW * 0.94),
+    roofMat
   );
-  windshield.position.set(wsMidX + 0.03, roofTopY - wsH * 0.50, 0);
-  windshield.rotation.z = wsTilt;
-  group.add(windshield);
+  roofCap.position.set(roofMidX, roofTopY + 0.025, 0);
+  roofCap.castShadow = castShadow;
+  group.add(roofCap);
 
-  // Windshield wipers resting cleanly on glass
-  for (const wzOff of [-0.26, 0.24]) {
-    const wiper = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, 0.46), lib.darkTrimMat);
-    wiper.position.set(windshieldStartX - 0.02, bY + (isFortuner ? 0.92 : 0.70), wzOff);
-    wiper.rotation.y = 0.14;
+  // Crisp A, B, C & D pillars bordering the greenhouse glass (creates authentic Toyota floating-roof profile)
+  const addSlopedPillar = (
+    xBot: number,
+    yBot: number,
+    xTop: number,
+    yTop: number,
+    thick: number,
+    mat: THREE.Material
+  ) => {
+    const dx = xTop - xBot;
+    const dy = yTop - yBot;
+    const len = Math.hypot(dx, dy);
+    const angle = Math.atan2(-dx, dy);
+    for (const side of [-1, 1] as const) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(thick, len, 0.05), mat);
+      p.position.set((xBot + xTop) * 0.5, (yBot + yTop) * 0.5, side * (cabW * 0.495));
+      p.rotation.z = angle;
+      group.add(p);
+    }
+  };
+  // A-pillar (painted or gloss black)
+  addSlopedPillar(cabFrontBotX - 0.03, beltY - 0.01, cabFrontTopX + 0.01, roofTopY + 0.01, 0.075, bodyMat);
+  // B-pillar (piano black blackout!)
+  const bPillarX = cabFrontTopX - Math.min(0.85, roofLen * 0.42);
+  addSlopedPillar(bPillarX, beltY, bPillarX - 0.04, roofTopY, 0.08, lib.glossBlackMat);
+  // C-pillar (body-colored on sedan/pickup, piano-black floating look on Avanza/Fortuner/Van/Yaris)
+  if (!isPickup) {
+    const cMat = hasFloatingDPillar ? lib.glossBlackMat : bodyMat;
+    const cBotX = hasFloatingDPillar ? (cabRearBotX + bPillarX) * 0.5 : cabRearBotX + 0.08;
+    const cTopX = hasFloatingDPillar ? (cabRearTopX + bPillarX) * 0.5 - 0.06 : cabRearTopX + 0.04;
+    addSlopedPillar(cBotX, beltY, cTopX, roofTopY, hasFloatingDPillar ? 0.09 : 0.14, cMat);
+  }
+  // Rear D-pillar trim
+  if (hasFloatingDPillar) {
+    addSlopedPillar(cabRearBotX + 0.04, beltY, cabRearTopX + 0.04, roofTopY, 0.11, lib.glossBlackMat);
+  } else if (isPickup) {
+    addSlopedPillar(cabRearBotX + 0.03, beltY, cabRearTopX + 0.03, roofTopY, 0.10, bodyMat);
+  }
+
+  // Windshield wipers resting cleanly at cowl base
+  for (const wzOff of [-cabW * 0.20, cabW * 0.18]) {
+    const wiper = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.024, cabW * 0.36), lib.darkTrimMat);
+    wiper.position.set(cabFrontBotX - 0.01, beltY + 0.05, wzOff);
+    wiper.rotation.y = 0.12;
     group.add(wiper);
   }
 
-  // Wrap-around side glass band
-  const sideWinLen = Math.abs(windshieldEndX - rearGlassX) * 0.84;
-  const sideWinH = wsH * 0.84;
-  const sideWin = new THREE.Mesh(
-    new THREE.BoxGeometry(sideWinLen, sideWinH, W + 0.01),
-    lib.glassTintMat
+  // Chrome window beltline trim (signature Camry / Vios / Veloz / Fortuner luxury read)
+  if (isAvanza || isFortuner || isSedan) {
+    for (const side of [-1, 1] as const) {
+      const beltChrome = new THREE.Mesh(
+        new THREE.BoxGeometry(Math.max(0.6, cabFrontBotX - cabRearBotX - 0.18), 0.026, 0.03),
+        lib.chromeMat
+      );
+      beltChrome.position.set((cabFrontBotX + cabRearBotX) * 0.5, beltY + 0.01, side * (cabW * 0.505));
+      group.add(beltChrome);
+    }
+  }
+
+  // 3) BRAND-SIGNATURE TOYOTA FRONT FASCIA (honeycomb trapezoidal grille, chrome wing, LED DRL headlamps, emblem, skid plate)
+  const frontX = halfL + 0.04;
+  // Sculpted lower chin / bumper valance
+  const frontBumper = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.18, W * 0.99),
+    isFortuner || isPickup ? lib.darkTrimMat : bodyMat
   );
-  sideWin.position.set((windshieldEndX + rearGlassX) / 2, roofTopY - sideWinH * 0.56 - 0.06, 0);
-  group.add(sideWin);
+  frontBumper.position.set(frontX - 0.02, sillY + 0.10, 0);
+  group.add(frontBumper);
 
-  // Front & rear sculpted lower bumpers + splitter/diffuser
-  const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, W + 0.05), lib.darkTrimMat);
-  frontBumper.position.set(halfL + 0.03, bY + 0.18, 0);
-  const rearBumper = frontBumper.clone();
-  rearBumper.position.x = -halfL - 0.03;
-  group.add(frontBumper, rearBumper);
+  // Main wide trapezoidal honeycomb radiator grille
+  const grilleMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(0.06, grilleH, grilleW),
+    lib.grilleMeshMat
+  );
+  grilleMesh.position.set(frontX + 0.03, grilleY, 0);
+  group.add(grilleMesh);
 
-  // Sculpted front radiator grille with horizontal chrome bars
-  const grilleW = W * 0.54;
-  const grilleH = isFortuner ? 0.34 : isOperasional ? 0.26 : 0.20;
-  const grilleY = bY + (isFortuner ? 0.52 : isByd ? 0.28 : 0.38);
-  const grille = new THREE.Mesh(new THREE.BoxGeometry(0.07, grilleH, grilleW), lib.darkTrimMat);
-  grille.position.set(halfL + 0.06, grilleY, 0);
-  group.add(grille);
-  if (!isByd) {
-    for (let i = -1; i <= 1; i++) {
-      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.025, grilleW * 0.94), lib.chromeMat);
-      slat.position.set(halfL + 0.07, grilleY + i * (grilleH * 0.28), 0);
+  // Gloss black grille surround frame
+  const gTopFrame = new THREE.Mesh(
+    new THREE.BoxGeometry(0.075, 0.032, grilleW + 0.06),
+    isFortuner || isVan ? lib.chromeMat : lib.glossBlackMat
+  );
+  gTopFrame.position.set(frontX + 0.035, grilleY + grilleH * 0.5, 0);
+  const gBotFrame = new THREE.Mesh(
+    new THREE.BoxGeometry(0.07, 0.026, grilleW + 0.04),
+    lib.glossBlackMat
+  );
+  gBotFrame.position.set(frontX + 0.035, grilleY - grilleH * 0.5, 0);
+  group.add(gTopFrame, gBotFrame);
+
+  // Horizontal chrome slats (Fortuner / Hilux / Avanza / Veloz / Hiace signature)
+  if (!isSportCoupe) {
+    const slatCount = isFortuner || isPickup ? 2 : isVan ? 2 : isAvanza ? 2 : 1;
+    for (let i = 0; i < slatCount; i++) {
+      const sy = grilleY + (i === 0 ? grilleH * 0.22 : -grilleH * 0.08);
+      const slat = new THREE.Mesh(
+        new THREE.BoxGeometry(0.078, isFortuner || isPickup ? 0.038 : 0.024, grilleW * 0.94),
+        isAgya ? lib.glossBlackMat : lib.chromeMat
+      );
+      slat.position.set(frontX + 0.036, sy, 0);
       group.add(slat);
     }
   }
 
-  // Side door handles & subtle panel seam lines
-  for (const side of [1, -1] as const) {
-    const handleF = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.04, 0.04), isFortuner ? lib.chromeMat : lib.darkTrimMat);
-    handleF.position.set(0.08, bY + 0.58, side * (halfW + 0.01));
-    group.add(handleF);
-    if (!isPickup) {
-      const handleR = handleF.clone();
-      handleR.position.x = -0.82;
-      group.add(handleR);
+  // Silver lower skid plate (Fortuner / Hilux / Avanza / Veloz) or sporty dark chin splitter
+  if (isFortuner || isPickup || isAvanza) {
+    const skid = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.08, grilleW * 0.84),
+      lib.skidSilverMat
+    );
+    skid.position.set(frontX + 0.04, sillY + 0.055, 0);
+    group.add(skid);
+  } else {
+    const splitter = new THREE.Mesh(
+      new THREE.BoxGeometry(0.10, 0.04, W * 0.96),
+      lib.glossBlackMat
+    );
+    splitter.position.set(frontX + 0.03, sillY + 0.03, 0);
+    group.add(splitter);
+  }
+
+  // Metallic center emblem oval badge
+  const emblemY = grilleY + grilleH * 0.34;
+  const emblem = new THREE.Mesh(
+    new THREE.TorusGeometry(0.052, 0.015, 6, 14).rotateY(Math.PI / 2),
+    lib.chromeMat
+  );
+  emblem.scale.set(1, 0.72, 1.15);
+  emblem.position.set(frontX + 0.078, emblemY, 0);
+  group.add(emblem);
+
+  // Sleek swept-back LED projector headlights + DRL blades + corner fog-light bezels
+  const hlY = isSportCoupe ? hoodTipY - 0.02 : grilleY + grilleH * 0.44;
+  if (isSportCoupe) {
+    // Full-width crisp LED signature bar for BYD / futuristic EV sport feel
+    const evFront = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.065, W * 0.88), lib.drlWhiteMat);
+    evFront.position.set(frontX + 0.03, hlY + 0.02, 0);
+    group.add(evFront);
+    for (const side of [-1, 1] as const) {
+      const intake = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.28), lib.glossBlackMat);
+      intake.position.set(frontX + 0.04, sillY + 0.18, side * (halfW - 0.24));
+      group.add(intake);
     }
-    // Exhaust tailpipe tip (single on economy, dual chrome on sport/SUV)
-    if (!isByd && (side === 1 || isFortuner || isJazz)) {
-      const pipe = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.045, 0.045, 0.22, 10).rotateZ(Math.PI / 2),
+  } else {
+    for (const side of [-1, 1] as const) {
+      const hlPod = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.13, 0.44), lib.glossBlackMat);
+      hlPod.position.set(frontX + 0.01, hlY, side * (halfW - 0.29));
+      hlPod.rotation.y = side * -0.14;
+
+      const hlProj = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.065, 0.30), lib.headlightMat);
+      hlProj.position.set(frontX + 0.045, hlY + 0.01, side * (halfW - 0.28));
+      hlProj.rotation.y = side * -0.14;
+
+      const drlBlade = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.024, 0.38), lib.drlWhiteMat);
+      drlBlade.position.set(frontX + 0.048, hlY - 0.042, side * (halfW - 0.29));
+      drlBlade.rotation.y = side * -0.14;
+
+      // Recessed corner fog-light bezel + amber fog lamp
+      const fogBezel = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.20), lib.glossBlackMat);
+      fogBezel.position.set(frontX + 0.035, sillY + 0.18, side * (halfW - 0.20));
+      const fogLens = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.055, 0.09), lib.amberMat);
+      fogLens.position.set(frontX + 0.04, sillY + 0.16, side * (halfW - 0.20));
+
+      group.add(hlPod, hlProj, drlBlade, fogBezel, fogLens);
+    }
+  }
+
+  // 4) REAR TAILGATE, SMOKED WRAPAROUND L-SHAPED TAILLIGHTS, DIFFUSER & EXHAUSTS
+  const rearX = -halfL - 0.03;
+  const rearBumper = new THREE.Mesh(
+    new THREE.BoxGeometry(0.14, 0.18, W * 0.99),
+    lib.darkTrimMat
+  );
+  rearBumper.position.set(rearX + 0.02, sillY + 0.10, 0);
+  group.add(rearBumper);
+
+  const rearLightY = isVan ? sillY + 0.60 : isFortuner || isAvanza ? beltY - 0.08 : rearTipY - 0.04;
+  if (isSportCoupe) {
+    const evRear = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.075, W * 0.88), brakeMat);
+    evRear.position.set(rearX - 0.02, rearLightY, 0);
+    group.add(evRear);
+  } else {
+    for (const side of [-1, 1] as const) {
+      const housing = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, isVan ? 0.34 : 0.13, 0.44),
+        lib.tailHousingMat
+      );
+      housing.position.set(rearX, rearLightY, side * (halfW - 0.27));
+      const ledStrip = new THREE.Mesh(
+        new THREE.BoxGeometry(0.085, isVan ? 0.26 : 0.065, 0.38),
+        brakeMat
+      );
+      ledStrip.position.set(rearX - 0.008, rearLightY + 0.015, side * (halfW - 0.27));
+      group.add(housing, ledStrip);
+    }
+    // Chrome tailgate garnish connecting both taillights (Avanza/Veloz/Fortuner/Sedan)
+    if (isAvanza || isFortuner || isSedan) {
+      const rearBar = new THREE.Mesh(
+        new THREE.BoxGeometry(0.06, 0.032, W * 0.56),
         lib.chromeMat
       );
-      pipe.position.set(-halfL - 0.06, bY + 0.14, side * (halfW * 0.58));
+      rearBar.position.set(rearX - 0.025, rearLightY + 0.02, 0);
+      group.add(rearBar);
+    }
+  }
+
+  // Rear diffuser / skid accent + dual or single chrome exhaust tips
+  if (isFortuner || isPickup || isAvanza) {
+    const rSkid = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, W * 0.62), lib.skidSilverMat);
+    rSkid.position.set(rearX - 0.035, sillY + 0.055, 0);
+    group.add(rSkid);
+  }
+
+  // Side lower trim cladding, running boards (Fortuner/Hilux), door handles & exhaust tips
+  for (const side of [-1, 1] as const) {
+    // Painted / dark side sill skirt connecting wheel wells
+    const sideSkirt = new THREE.Mesh(
+      new THREE.BoxGeometry(Math.max(0.6, wheelX * 2 - archR * 1.9), isFortuner || isPickup ? 0.09 : 0.07, 0.07),
+      isFortuner || isPickup ? lib.darkTrimMat : bodyMat
+    );
+    sideSkirt.position.set(0, sillY + 0.05, side * (halfW + 0.01));
+    group.add(sideSkirt);
+
+    // Silver aluminum running boards / footsteps on Fortuner SUV & Hilux Pickup
+    if (isFortuner || isPickup) {
+      const step = new THREE.Mesh(
+        new THREE.BoxGeometry(Math.max(0.6, wheelX * 2 - archR * 1.9), 0.045, 0.14),
+        lib.skidSilverMat
+      );
+      step.position.set(0, sillY - 0.01, side * (halfW + 0.05));
+      group.add(step);
+    }
+
+    // Sliding door rail crease for Hiace van / Angkot
+    if (isVan) {
+      const rail = new THREE.Mesh(
+        new THREE.BoxGeometry(L * 0.34, 0.028, 0.03),
+        lib.darkTrimMat
+      );
+      rail.position.set(-L * 0.18, beltY - 0.08, side * (halfW + 0.012));
+      group.add(rail);
+    }
+
+    // Crisp side door handles
+    const handleMat = isFortuner || isAvanza || isSedan ? lib.chromeMat : lib.darkTrimMat;
+    const handleF = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.036, 0.035), handleMat);
+    handleF.position.set(cabFrontBotX - 0.68, beltY - 0.10, side * (halfW + 0.014));
+    group.add(handleF);
+    if (!isPickup && !isSportCoupe) {
+      const handleR = handleF.clone();
+      handleR.position.x = cabFrontBotX - 1.56;
+      group.add(handleR);
+    }
+
+    // Chrome exhaust tips (hidden on EV sport, dual on Fortuner/Jazz/Sedan)
+    if (!isSportCoupe && (side === 1 || isFortuner || kind === 'jazz' || isSedan)) {
+      const pipe = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.042, 0.042, 0.18, 10).rotateZ(Math.PI / 2),
+        lib.chromeMat
+      );
+      pipe.position.set(rearX - 0.04, sillY + 0.08, side * (halfW * 0.58));
       group.add(pipe);
     }
   }
 
-  // Pickup cargo bed lining + wooden freight crate
+  // 5) PICKUP CARGO BED, SPORT ROLL-BAR & FREIGHT CRATE (Toyota Hilux / Rangga)
   if (isPickup) {
     const bed = new THREE.Mesh(
-      new THREE.BoxGeometry(L * 0.44, 0.22, W * 0.86),
+      new THREE.BoxGeometry(L * 0.42, 0.18, W * 0.84),
       lib.darkTrimMat
     );
-    bed.position.set(-L * 0.24, bY + 0.62, 0);
+    bed.position.set(-L * 0.25, beltY - 0.06, 0);
+    group.add(bed);
+
+    // Matte-black sport roll-bar behind the cab
+    for (const side of [-1, 1] as const) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.56, 8), lib.darkTrimMat);
+      post.position.set(-halfL * 0.12, beltY + 0.26, side * (W * 0.38));
+      const brace = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.68, 8), lib.darkTrimMat);
+      brace.position.set(-halfL * 0.30, beltY + 0.22, side * (W * 0.38));
+      brace.rotation.z = 0.68;
+      group.add(post, brace);
+    }
+    const crossBar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.042, 0.042, W * 0.78, 8).rotateX(Math.PI / 2),
+      lib.darkTrimMat
+    );
+    crossBar.position.set(-halfL * 0.12, beltY + 0.53, 0);
+    group.add(crossBar);
+
     const crate = new THREE.Mesh(
-      new THREE.BoxGeometry(0.95, 0.54, 1.04),
+      new THREE.BoxGeometry(0.92, 0.52, 0.98),
       new THREE.MeshStandardMaterial({ color: '#c48335', roughness: 0.86 })
     );
-    crate.position.set(-L * 0.24, bY + 0.94, 0);
+    crate.position.set(-L * 0.28, beltY + 0.24, 0);
     crate.castShadow = castShadow;
-    group.add(bed, crate);
+    group.add(crate);
   }
 
-  // Sporty rear roof spoiler (Jazz RS), roof rails (Fortuner/Avanza), shark-fin antenna
-  if (isJazz) {
-    const spoiler = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.07, W * 0.84), lib.darkTrimMat);
-    spoiler.position.set(-halfL * 0.78, roofTopY + 0.05, 0);
+  // 6) ROOF SPOILER, ROOF RAILS, SHARK-FIN ANTENNA & STALKED SIDE MIRRORS
+  if (hasRoofSpoiler) {
+    const spoiler = new THREE.Mesh(
+      new THREE.BoxGeometry(kind === 'jazz' || isAgya ? 0.32 : 0.22, 0.06, cabW * 0.90),
+      kind === 'jazz' || isAgya ? lib.glossBlackMat : bodyMat
+    );
+    spoiler.position.set(cabRearTopX - 0.08, roofTopY + 0.055, 0);
     group.add(spoiler);
   }
-  if (isFortuner || isAvanza) {
+  if (hasRoofRails) {
     for (const side of [-1, 1] as const) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(L * 0.48, 0.07, 0.07), lib.brushedMetalMat);
-      rail.position.set(-L * 0.14, roofTopY + 0.05, side * (W * 0.36));
+      const rail = new THREE.Mesh(
+        new THREE.BoxGeometry(roofLen * 0.74, 0.055, 0.06),
+        lib.skidSilverMat
+      );
+      rail.position.set(roofMidX - 0.08, roofTopY + 0.085, side * (cabW * 0.38));
       group.add(rail);
     }
   }
-  const antenna = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.16, 4), lib.darkTrimMat);
-  antenna.position.set(-halfL * 0.34, roofTopY + 0.08, 0);
+  const antenna = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.14, 4), lib.glossBlackMat);
+  antenna.position.set(cabRearTopX + 0.28, roofTopY + 0.10, 0);
   group.add(antenna);
 
-  // Stalked aerodynamic side mirrors with reflective glass
-  for (const side of [1, -1] as const) {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.05, 0.16), lib.darkTrimMat);
-    arm.position.set(windshieldStartX - 0.12, bY + 0.78, side * (halfW + 0.02));
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.13, 0.21), isOperasional ? lib.darkTrimMat : bodyMat);
-    cap.position.set(windshieldStartX - 0.13, bY + 0.80, side * (halfW + 0.11));
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.09), lib.mirrorGlassMat);
-    face.position.set(windshieldStartX - 0.215, bY + 0.80, side * (halfW + 0.11));
+  // Aerodynamic side mirrors with turn-signal strip & reflective glass
+  for (const side of [-1, 1] as const) {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.045, 0.14), lib.darkTrimMat);
+    arm.position.set(cabFrontBotX - 0.14, beltY + 0.08, side * (halfW - 0.02));
+    const cap = new THREE.Mesh(
+      new THREE.BoxGeometry(0.15, 0.12, 0.20),
+      isVan ? lib.darkTrimMat : isFortuner ? lib.chromeMat : bodyMat
+    );
+    cap.position.set(cabFrontBotX - 0.15, beltY + 0.10, side * (halfW + 0.09));
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.085), lib.mirrorGlassMat);
+    face.position.set(cabFrontBotX - 0.228, beltY + 0.10, side * (halfW + 0.09));
     face.rotation.y = -Math.PI / 2;
     group.add(arm, cap, face);
   }
 
-  // Headlights (BYD full-width EV LED strip or crisp projector twin headlights)
-  if (isByd) {
-    const evFront = new THREE.Mesh(
-      new THREE.BoxGeometry(0.07, 0.09, W * 0.86),
-      lib.headlightMat
-    );
-    evFront.position.set(halfL + 0.06, bY + 0.44, 0);
-    const evRear = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, W * 0.86), brakeMat);
-    evRear.position.set(-halfL - 0.06, bY + 0.48, 0);
-    group.add(evFront, evRear);
-  } else {
-    for (const side of [1, -1] as const) {
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.15, 0.40), lib.headlightMat);
-      hl.position.set(halfL + 0.05, grilleY + 0.06, side * (halfW - 0.30));
-      const fog = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 0.14), lib.amberMat);
-      fog.position.set(halfL + 0.07, bY + 0.18, side * (halfW - 0.28));
-      group.add(hl, fog);
-    }
-  }
-
-  // Tail / brake lights
-  for (const side of [1, -1] as const) {
-    const bl = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.15, 0.42), brakeMat);
-    bl.position.set(-halfL - 0.05, grilleY + 0.08, side * (halfW - 0.30));
-    group.add(bl);
-  }
-
   // Front & rear Indramayu license plates
   const plateMat = isPolisi ? lib.platePoliceMat : isOfficial ? lib.plateOfficialMat : lib.plateCivilMat;
-  const plateF = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.15, 0.56), plateMat);
-  plateF.position.set(halfL + 0.09, bY + 0.16, 0);
+  const plateF = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.14, 0.54), plateMat);
+  plateF.position.set(frontX + 0.075, sillY + 0.12, 0);
   const plateR = plateF.clone();
-  plateR.position.x = -halfL - 0.09;
+  plateR.position.set(rearX - 0.04, isVan ? sillY + 0.42 : sillY + 0.20, 0);
   group.add(plateF, plateR);
 
-  // Police & official roof flashing beacon bar
+  // Police & official flashing roof beacon bar
   let beaconLeft: THREE.Mesh | undefined;
   let beaconRight: THREE.Mesh | undefined;
   if (isOfficial || isPolisi) {
-    const barMount = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 0.96), lib.darkTrimMat);
-    barMount.position.set(isOperasional ? 0.45 : 0.0, roofTopY + 0.05, 0);
+    const bx = isVan ? 0.42 : roofMidX + 0.05;
+    const barMount = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.06, 0.94), lib.darkTrimMat);
+    barMount.position.set(bx, roofTopY + 0.08, 0);
     beaconLeft = new THREE.Mesh(
-      new THREE.BoxGeometry(0.28, 0.15, 0.44),
+      new THREE.BoxGeometry(0.26, 0.14, 0.42),
       new THREE.MeshBasicMaterial({ color: '#38bdf8' })
     );
-    beaconLeft.position.set(isOperasional ? 0.45 : 0.0, roofTopY + 0.14, -0.26);
+    beaconLeft.position.set(bx, roofTopY + 0.16, -0.25);
     beaconRight = new THREE.Mesh(
-      new THREE.BoxGeometry(0.28, 0.15, 0.44),
+      new THREE.BoxGeometry(0.26, 0.14, 0.42),
       new THREE.MeshBasicMaterial({ color: '#ef4444' })
     );
-    beaconRight.position.set(isOperasional ? 0.45 : 0.0, roofTopY + 0.14, 0.26);
+    beaconRight.position.set(bx, roofTopY + 0.16, 0.25);
     group.add(barMount, beaconLeft, beaconRight);
   }
 
